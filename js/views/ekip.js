@@ -1,6 +1,6 @@
 // Ekip birimi: ekibim, soy ağacı, takvim (randevu + ekip etkinlikleri), sıralama, davet
 import { waAttrs } from '../wa.js';
-import { supabase, isLead, fetchAll } from '../supabase.js';
+import { supabase, isLead, fetchAll, memberOrgIds, orgNameOf } from '../supabase.js';
 import { esc, toast, trError } from '../ui.js';
 import { relativeDay } from '../kazanim/model.js';
 import { buildTree } from '../ekip/tree.js';
@@ -56,8 +56,9 @@ async function load() {
   ]);
   for (const r of [team, appts, prospects, invites]) if (r.error) throw r.error;
   s.team = team.data;
-  // Bu ekibe ait olan: kendi randevularım (her ekipte) + bu ekibin ortak etkinlikleri
-  s.appts = appts.data.filter(a => a.owner_id === ctx.user.id || (a.is_team_event && a.org_id === ctx.org.id));
+  // Kendi randevularım + üyesi olduğum tüm ekiplerin (sponsorumun ekibi dahil) ortak etkinlikleri
+  const orgs = memberOrgIds(ctx);
+  s.appts = appts.data.filter(a => a.owner_id === ctx.user.id || (a.is_team_event && orgs.includes(a.org_id)));
   s.prospects = prospects.data;
   s.invites = invites.data;
   const teamIds = s.appts.filter(a => a.is_team_event).map(a => a.id);
@@ -176,7 +177,7 @@ function apptRow(a) {
     <div class="appt-time">${esc(time)}</div>
     <div class="appt-main">
       <strong>${esc(a.title)}</strong>
-      <span class="small muted">${esc(KINDS[a.kind] || a.kind)}${prospect ? ' · ' + esc(prospect.full_name) : ''}${a.is_team_event ? ` · Ekip etkinliği · ${going} katılımcı` : ''}</span>
+      <span class="small muted">${esc(KINDS[a.kind] || a.kind)}${prospect ? ' · ' + esc(prospect.full_name) : ''}${a.is_team_event ? ` · ${a.org_id === ctx.org.id ? 'Ekip etkinliği' : esc(orgNameOf(ctx, a.org_id))} · ${going} katılımcı` : ''}</span>
       ${a.location ? `<span class="small">${isUrl ? `<a href="${esc(a.location)}" target="_blank" rel="noopener">Bağlantıya git</a>` : esc(a.location)}</span>` : ''}
       ${a.notes ? `<span class="small muted">${esc(a.notes)}</span>` : ''}
     </div>

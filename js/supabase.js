@@ -33,6 +33,11 @@ export function setActiveOrg(orgId) {
 }
 
 export const isLead = ctx => ['owner', 'leader'].includes(ctx?.membership?.role);
+// Ortak alanlar (Akademi, ekip programları) kişinin üyesi olduğu TÜM ekiplerden gelir:
+// ekibine katılan biri aktif ekibi kendi ekibi olsa bile sponsorunun içeriğini görür.
+export const memberOrgIds = ctx => (ctx?.memberships || []).map(m => m.org.id);
+export const isLeadOf = (ctx, orgId) => ['owner', 'leader'].includes((ctx?.memberships || []).find(m => m.org.id === orgId)?.role);
+export const orgNameOf = (ctx, orgId) => (ctx?.memberships || []).find(m => m.org.id === orgId)?.org.name || 'Ekip';
 
 // Supabase bir istekte en fazla 1000 satır döndürür; büyük listeleri sayfa sayfa çek.
 // make: her çağrıda yeni sorgu kuran fonksiyon. id ile ikincil sıralama sayfalar arası kaymayı önler.

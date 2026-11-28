@@ -1,5 +1,5 @@
 // Ajanda verisini tüm kaynaklardan toplar. Bir kaynak hata verirse diğerleri yine gösterilir.
-import { supabase, fetchAll } from '../supabase.js';
+import { supabase, fetchAll, memberOrgIds, orgNameOf } from '../supabase.js';
 import { crmStatus, crmEvents } from '../crm/client.js';
 import { buildAgenda, dayKey, nameIndex } from './model.js';
 
@@ -51,9 +51,15 @@ export async function loadAgenda(ctx, { days = 14, now = new Date(), from = null
     prospectNames(ctx).catch(() => [])
   ]);
 
+  // Ekip programları: üyesi olduğun tüm ekiplerden (sponsorunun ekibi dahil) + katılım yanıtları
+  const orgs = memberOrgIds(ctx);
+  const teamIds = (appts || []).filter(a => a.is_team_event && orgs.includes(a.org_id)).map(a => a.id);
+  const rsvps = teamIds.length ? ((await supabase.from('event_rsvps').select('appointment_id, user_id, status').in('appointment_id', teamIds)).data || []) : [];
   const items = buildAgenda({
-    appts: (appts || []).filter(a => a.owner_id === uid || (a.is_team_event && a.org_id === ctx.org?.id))
-      .map(a => ({ ...a, prospect_name: a.prospects?.full_name })),
+    appts: (appts || []).filter(a => a.owner_id === uid || (a.is_team_event && orgs.includes(a.org_id)))
+      .map(a => ({ ...a, prospect_name: a.prospects?.full_name, mine: a.owner_id === uid, org_name: orgNameOf(ctx, a.org_id),
+        going: rsvps.filter(r => r.appointment_id === a.id && r.status === 'geliyorum').length,
+        rsvp: rsvps.find(r => r.appointment_id === a.id && r.user_id === uid)?.status || null })),
     gEvents, crmEvents: crmR.events, prospects,
     tasks: (tasks || []).map(t => ({ ...t, prospect_name: t.prospects?.full_name })),
     posts, nameIndex: nameIndex(names)

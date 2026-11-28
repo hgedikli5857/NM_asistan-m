@@ -1,5 +1,5 @@
 // Akademi: Kütüphane (liderlerin eklediği PDF, video, HTML, bağlantı, yazı), İlk 14 gün, 90 günlük program, rozetler, yönetim
-import { supabase, fetchAll } from '../supabase.js';
+import { supabase, fetchAll, memberOrgIds, isLeadOf } from '../supabase.js';
 import { esc, toast, trError } from '../ui.js';
 import { FIRST_14, MODULES, LESSONS, lessonById, PASS_RATIO } from '../akademi/content.js';
 import { earnedBadges, programDay } from '../akademi/badges.js';
@@ -17,6 +17,10 @@ const TABS = [
   { id: 'yonetim', label: 'Yönetim', icon: 'ti-settings', lead: true }
 ];
 const isLead = () => ['owner', 'leader'].includes(ctx.membership?.role);
+// Bir materyali/klasörü yalnızca onu ekleyen ekibin lideri düzenler (sponsorun içeriği üyeye salt okunur)
+const canEdit = x => !!x && isLeadOf(ctx, x.org_id);
+// Yeni materyal/klasör aktif ekibe eklenir; başka ekibin klasörünün içine eklenemez
+const canAddHere = cur => isLead() && (!cur || cur.org_id === ctx.org.id);
 let el, ctx, s;
 
 export async function renderAkademi(target, context) {
@@ -41,8 +45,8 @@ export async function renderAkademi(target, context) {
 
   const [{ data, error }, items, folders] = await Promise.all([
     supabase.from('academy_progress').select('*'),
-    supabase.from('academy_items').select('*').eq('org_id', ctx.org.id),
-    supabase.from('academy_folders').select('*').eq('org_id', ctx.org.id)
+    supabase.from('academy_items').select('*').in('org_id', memberOrgIds(ctx)),
+    supabase.from('academy_folders').select('*').in('org_id', memberOrgIds(ctx))
   ]);
   if (error) throw error;
   data.forEach(r => s.progress.set(r.item_id, r));
@@ -76,7 +80,7 @@ function draw() {
 // ====================================================================
 // Kütüphane: klasör ve alt klasörlerle düzenlenen materyaller (dosya yöneticisi düzeni)
 const libDone = () => new Set([...s.progress.keys()].filter(k => k.startsWith('lib:')));
-const published = () => s.items.filter(x => x.published || isLead());
+const published = () => s.items.filter(x => x.published || canEdit(x));
 const folderName = id => s.folders.find(f => f.id === id)?.name || 'Kütüphane';
 
 function itemRow(x, done, { showPath = false } = {}) {
@@ -90,7 +94,7 @@ function itemRow(x, done, { showPath = false } = {}) {
           ${x.required ? '<span class="badge gold">Zorunlu</span>' : ''}${x.quiz?.length ? '<span class="badge">Quiz</span>' : ''}${x.published ? '' : '<span class="badge warn">Taslak</span>'}</span></span>
       <i class="ti ${ok ? 'ti-circle-check' : 'ti-circle'} lib-check" aria-label="${ok ? 'Tamamlandı' : 'Tamamlanmadı'}"></i>
     </button>
-    ${isLead() ? `<button class="icon-btn" data-act="item-edit" data-id="${x.id}" aria-label="${esc(x.title)} düzenle"><i class="ti ti-dots-vertical" aria-hidden="true"></i></button>` : ''}
+    ${canEdit(x) ? `<button class="icon-btn" data-act="item-edit" data-id="${x.id}" aria-label="${esc(x.title)} düzenle"><i class="ti ti-dots-vertical" aria-hidden="true"></i></button>` : ''}
   </li>`;
 }
 
@@ -150,10 +154,10 @@ function viewLibrary() {
           </nav>
           <input id="lib-q" data-lib="q" type="search" placeholder="Tüm kütüphanede ara…" value="${esc(s.q)}" aria-label="Kütüphanede ara">
         </div>
-        ${isLead() ? `<div class="quick fm-actions">
+        ${canAddHere(cur) ? `<div class="quick fm-actions">
           <button class="btn btn-gold sm" data-act="item-new"><i class="ti ti-file-plus" aria-hidden="true"></i> Materyal ekle</button>
           <button class="btn btn-ghost sm" data-act="folder-new"><i class="ti ti-folder-plus" aria-hidden="true"></i> ${cur ? 'Alt klasör' : 'Yeni klasör'}</button>
-          ${cur ? `<button class="btn btn-ghost sm" data-act="folder-edit" data-id="${cur.id}"><i class="ti ti-pencil" aria-hidden="true"></i> Klasörü düzenle</button>` : ''}
+          ${cur && canEdit(cur) ? `<button class="btn btn-ghost sm" data-act="folder-edit" data-id="${cur.id}"><i class="ti ti-pencil" aria-hidden="true"></i> Klasörü düzenle</button>` : ''}
         </div>` : ''}
         ${DISCLAIMERS[cat] && !q ? `<p class="note small"><i class="ti ti-info-circle" aria-hidden="true"></i> ${esc(DISCLAIMERS[cat])}</p>` : ''}
         ${!q && subs.length ? `<div class="fm-folders">${subs.map(f => folderTile(f, done)).join('')}</div>` : ''}
@@ -290,7 +294,7 @@ async function openItem(id) {
       ${done ? `<p class="small muted"><i class="ti ti-circle-check" aria-hidden="true"></i> Bunu tamamladın${s.progress.get(progressId(x.id))?.score != null ? ` (%${s.progress.get(progressId(x.id)).score})` : ''}.</p>` : ''}
     </div>
     <footer class="sheet-foot">
-      ${isLead() ? `<button type="button" class="btn btn-ghost" data-act="item-edit" data-id="${x.id}"><i class="ti ti-pencil" aria-hidden="true"></i> Düzenle</button>` : ''}
+      ${canEdit(x) ? `<button type="button" class="btn btn-ghost" data-act="item-edit" data-id="${x.id}"><i class="ti ti-pencil" aria-hidden="true"></i> Düzenle</button>` : ''}
       <button class="btn btn-primary" type="submit">${x.quiz?.length ? 'Cevapları kontrol et' : done ? 'Tamamlandı ✓' : 'Tamamladım'}</button></footer></form>`;
   if (!d.open) d.showModal();
   d.querySelector('.sheet-body').scrollTop = 0;

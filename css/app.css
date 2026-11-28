@@ -940,3 +940,7 @@ i.c-gold, i.c-navy, i.c-green, i.c-blue, i.c-purple, i.c-red, i.c-gray { color: 
 .reel-clip .reel-clip-name { flex: 1 1 calc(100% - 60px); }
 #p-body textarea { resize: none; }
 .full-edit textarea { width: 100%; font-size: 1rem; line-height: 1.55; min-height: 16rem; }
+.k-ekip { --k: #2E7D6B; --kb: #E2F2EE; }
+.aj-icon.k-ekip { background: #E2F2EE; color: #2E7D6B; }
+@media (prefers-color-scheme: dark) { .k-ekip { --kb: #17332D; --k: #7FD1BC; } .aj-icon.k-ekip { background: #17332D; color: #7FD1BC; } }
+.team-check { align-items: flex-start; gap: 8px; margin: 4px 0 8px; }

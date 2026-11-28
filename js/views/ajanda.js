@@ -1,6 +1,6 @@
 // Ajanda ve Takvim: Liste / Gün / Hafta / Ay görünümleri — randevular, Google Takvim, bot CRM etkinlikleri,
 // takipler, görevler ve içerik planı. Hepsi aynı veriden çizilir; bir yerde eklenen her görünümde görünür.
-import { supabase } from '../supabase.js';
+import { supabase, isLead } from '../supabase.js';
 import { esc, toast, trError } from '../ui.js';
 import { KINDS, groupByDay, timeLabel, dayKey, viewRange, shiftAnchor, layoutDay, addDays, fromDay } from '../ajanda/model.js';
 import { loadAgenda, prospectNames } from '../ajanda/load.js';
@@ -261,8 +261,9 @@ function openItem(key) {
       ${it.sub ? `<p class="muted">${esc(it.sub)}</p>` : ''}
       ${it.note ? `<p class="pre">${esc(it.note)}</p>` : ''}
       ${it.link ? `<p><a href="${esc(it.link)}" target="_blank" rel="noopener"><i class="ti ti-link" aria-hidden="true"></i> Katılım bağlantısı</a></p>` : ''}
+      ${it.kind === 'ekip' ? teamBlock(it) : ''}
       <div class="quick">
-        ${it.kind === 'randevu' && it.status === 'planli' ? `<button class="btn btn-primary" data-act="appt-done" data-id="${esc(it.ref)}"><i class="ti ti-check" aria-hidden="true"></i> Yapıldı</button>
+        ${(it.kind === 'randevu' || (it.kind === 'ekip' && it.mine)) && it.status === 'planli' ? `<button class="btn btn-primary" data-act="appt-done" data-id="${esc(it.ref)}"><i class="ti ti-check" aria-hidden="true"></i> Yapıldı</button>
           <button class="btn btn-ghost" data-act="appt-noshow" data-id="${esc(it.ref)}">Gelmedi</button>
           <button class="btn btn-ghost" data-act="appt-cancel" data-id="${esc(it.ref)}">İptal et</button>` : ''}
         ${it.pid ? `<a class="btn btn-ghost" href="#/kazanim?aday=${esc(it.pid)}"><i class="ti ti-user" aria-hidden="true"></i> Adayı aç</a>
@@ -277,6 +278,22 @@ function openItem(key) {
     </div>`;
   if (!d.open) d.showModal();
   if (it.pid) showPerson(it.pid);
+}
+
+// Ekip programı: kimin ekibinden, kaç kişi geliyor, benim yanıtım
+const RSVP = { geliyorum: 'Geliyorum', belki: 'Belki', gelemem: 'Gelemem' };
+function teamBlock(it) {
+  return `<p class="small"><i class="ti ti-users-group" aria-hidden="true"></i> <b>${it.going}</b> kişi geliyor</p>
+    ${it.mine ? '<p class="small muted">Bu programı sen ekledin; ekibindeki herkes ajandasında görüyor.</p>'
+      : `<div class="chips" role="group" aria-label="Katılım">${Object.entries(RSVP).map(([k, l]) =>
+        `<button type="button" class="chip" data-act="rsvp" data-id="${esc(it.ref)}" data-to="${k}" aria-pressed="${it.rsvp === k}">${l}</button>`).join('')}</div>`}`;
+}
+async function setRsvp(key, id, to) {
+  const { error } = await supabase.from('event_rsvps').upsert({ appointment_id: id, user_id: ctx.user.id, status: to, updated_at: new Date().toISOString() });
+  if (error) { toast(trError(error)); return; }
+  toast(`Yanıtın kaydedildi: ${RSVP[to]}.`);
+  await load(true);
+  openItem(key);
 }
 
 async function showPerson(id) {
@@ -312,6 +329,7 @@ async function newAppt(day = null, minutes = null) {
       </div>
       <div class="field"><label for="n-loc">Yer ya da bağlantı</label><input id="n-loc" name="location" placeholder="Ör. Zoom linki veya adres"></div>
       <div class="field"><label for="n-notes">Not</label><textarea id="n-notes" name="notes" rows="2"></textarea></div>
+      ${isLead(ctx) ? `<label class="inline-check team-check"><input type="checkbox" name="team"> <span><b>Ekip programı</b>: ${esc(ctx.org.name)} ekibindeki herkesin ajandasında görünür, katılım yanıtı verebilirler.</span></label>` : ''}
       <p class="small muted">Google Takvim bağlıysa randevu 1 dakika içinde "NM Departmanı" takvimine de düşer.</p>
       <p class="error" id="n-error" role="alert"></p>
     </div>
@@ -331,13 +349,13 @@ async function saveAppt(form) {
   if (!Number.isInteger(duration) || duration < 5 || duration > 1440) { err.textContent = 'Süre 5-1440 dakika olmalı.'; return; }
   const btn = form.querySelector('[type=submit]'); btn.disabled = true;
   const row = { org_id: ctx.org.id, title, kind: f('kind').value, starts_at: new Date(when).toISOString(), duration_min: duration,
-    location: f('location').value.trim() || null, notes: f('notes').value.trim() || null, is_team_event: false,
-    prospect_id: f('prospect')?.value || null };
+    location: f('location').value.trim() || null, notes: f('notes').value.trim() || null, is_team_event: !!f('team')?.checked,
+    prospect_id: f('team')?.checked ? null : (f('prospect')?.value || null) };
   const { error } = await supabase.from('appointments').insert(row);
   if (error) { err.textContent = trError(error); btn.disabled = false; return; }
   if (row.prospect_id) await supabase.from('prospects').update({ next_follow_up_at: row.starts_at }).eq('id', row.prospect_id);
   el.querySelector('#aj-dialog').close();
-  toast('Randevu eklendi.');
+  toast(row.is_team_event ? 'Ekip programı eklendi; ekibindeki herkes görecek.' : 'Randevu eklendi.');
   await load(true);
 }
 
@@ -390,6 +408,7 @@ function onClick(e) {
     case 'close': el.querySelector('#aj-dialog').close(); break;
     case 'hours': s.hoursOpen = !s.hoursOpen; draw(); break;
     case 'appt-done': setApptStatus(b.dataset.id, 'yapildi'); break;
+    case 'rsvp': setRsvp('ap:' + b.dataset.id, b.dataset.id, b.dataset.to); break;
     case 'appt-noshow': setApptStatus(b.dataset.id, 'gelmedi'); break;
     case 'appt-cancel': if (confirm('Randevu iptal edilsin mi?')) setApptStatus(b.dataset.id, 'iptal'); break;
   }

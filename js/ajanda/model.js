@@ -2,6 +2,7 @@
 
 export const KINDS = {
   randevu: { label: 'Randevu', icon: 'ti-calendar-event' },
+  ekip: { label: 'Ekip programı', icon: 'ti-users-group' },
   google: { label: 'Google Takvim', icon: 'ti-brand-google' },
   etkinlik: { label: 'Etkinlik', icon: 'ti-confetti' },
   takip: { label: 'Takip', icon: 'ti-phone-call' },
@@ -48,12 +49,14 @@ export function buildAgenda(src = {}, { now = new Date(), days = 14, from = null
     if (a.status === 'iptal') continue;
     const s = new Date(a.starts_at);
     const k = dayKey(s); if (!inWin(k)) continue;
+    const team = !!a.is_team_event;
     items.push({
-      kind: 'randevu', key: 'ap:' + a.id, day: k, start: s,
+      kind: team ? 'ekip' : 'randevu', key: 'ap:' + a.id, day: k, start: s,
       end: new Date(s.getTime() + (a.duration_min || 60) * 60000),
       title: `${APPT_KIND[a.kind] || 'Randevu'}: ${a.title || a.prospect_name || ''}`.replace(/: $/, ''),
-      sub: [a.prospect_name && a.title ? a.prospect_name : '', a.location, a.is_team_event ? 'Ekip etkinliği' : ''].filter(Boolean).join(' · '),
-      done: a.status === 'yapildi', href: '#/ekip?tab=takvim', pid: a.prospect_id || null, ref: a.id, status: a.status
+      sub: [a.prospect_name && a.title ? a.prospect_name : '', a.location, team ? a.org_name || 'Ekip programı' : ''].filter(Boolean).join(' · '),
+      done: a.status === 'yapildi', href: '#/ekip?tab=takvim', pid: team ? null : a.prospect_id || null, ref: a.id, status: a.status,
+      ...(team ? { mine: !!a.mine, org: a.org_name || '', going: a.going || 0, rsvp: a.rsvp || null, note: a.notes || '' } : {})
     });
   }
 
