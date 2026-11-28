@@ -12,7 +12,7 @@ One More International ekibi için network marketing operasyon merkezi. Telefona
 | Kazanım | Bugün listesi, aday listesi, satış hunisi, aday kartı, eski uygulamadan içe aktarma |
 | İletişim | Mesaj yaz, 21 uyumlu şablon, 12 itiraz yanıtı, canlı uyum kontrolü, AI rol yapma pratiği |
 | Pazarlama | İçerik takvimi ve denge, caption fikirleri, Reels Stüdyosu (telefonda video üretimi), web sitesi aday formu (`form.html`), Instagram'dan aday |
-| Ekip | Davet linki, üyeler ve aktiflik, soy ağacı, takvim ve ekip etkinlikleri, sıralama, rol yönetimi |
+| Ekip | Davet linki, üyeler ve aktiflik, binary ağaç (sol/sağ kol, bonus dilimi, notlar, AI strateji), sponsor listesi, takvim ve ekip etkinlikleri, sıralama, rol yönetimi |
 | Akademi | İlk 14 gün listesi, 90 günlük program (15 ders + quiz), 15 rozet |
 | Ölçüm ve uyum | Göstergeler ve hedefler, haftalık hesap verme, gelir takibi, KVKK kapsamı ve kalıcı silme |
 
@@ -96,3 +96,11 @@ Karusel Stüdyosu → "Instagram'da yayınla". Sunucu fonksiyonu: `supabase/func
 - Yalnızca `private.ig_links` tablosunda izni olan kullanıcı yayınlar; hesap adı eşleşmesi kontrol edilir.
 - Akış: onay ekranı (görseller, açıklama, marka filtresi, "geri alınamaz" onayı) → JPEG üretimi → `ig-temp` geçici alanına yükleme (kullanıcının kendi klasörü) → Composio ile karusel + yayın → geçici dosyalar silinir → takvimde "Paylaşıldı" ve gönderi bağlantısı.
 - Müzik eklenemez (Instagram arayüz sınırı).
+
+## Binary ağaç (v3.20)
+Ekip → **Binary ağaç**. Kod: `js/ekip/binary.js` (dilim, kol sayısı, yerleştirme, AI bağlamı), `js/views/binary.js` (arayüz). Şema: `binary_nodes`, `binary_notes`.
+- Sol/sağ kollu ağaç; ▾ ile alt ekip açılır, boş kola dokunup kişi eklenir. Arama: isim ya da One More ID.
+- Davetle katılan üyeler "Yerleştirilmeyi bekleyenler"de çıkar; öneri: sponsorunun ilk boş kolu.
+- Kişi kartı: giriş QV'ye göre takım bonusu dilimi (100→%11, 300→%13, 500→%15, 700→%17, 1000→%19), sonraki dilime kalan QV, sol/sağ takım QV, tahmini bonus (zayıf kol CV × %).
+- Notlar veritabanında; AI strateji sohbeti kişi bilgisi + notlar + ağaçla çalışır, telefon gönderilmez, sohbet geçmişi yalnızca bu cihazda.
+- Ağaç ve notlar yalnızca oluşturan kişiye görünür (RLS). Rakamlar şirket panelinden elle girilir.

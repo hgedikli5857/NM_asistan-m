@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { tierOf, nextTier, estBonus, rootOf, childOf, legCount, pathTo, slotFree, wouldCycle, unplaced, suggestSlot, aiContext } from '../js/ekip/binary.js';
+
+// Bonus dilimleri
+assert.equal(tierOf(null), null);
+assert.equal(tierOf(99), null);
+assert.equal(tierOf(100).p, 11);
+assert.equal(tierOf(499).p, 13);
+assert.equal(tierOf(500).p, 15);
+assert.equal(tierOf(1000).p, 19);
+assert.equal(tierOf(5000).p, 19);
+assert.equal(nextTier(300).qv, 500);
+assert.equal(nextTier(1000), null);
+assert.deepEqual(estBonus({ entry_qv: 1000, left_cv: 8000, right_cv: 12000 }), { weak: 8000, p: 19, usd: 1520 }, 'görseldeki örnek: 8.000 CV × %19 = 1.520$');
+assert.equal(estBonus({ entry_qv: 50, left_cv: 100, right_cv: 100 }), null);
+
+// Ağaç: ekran görüntüsündeki yapı
+const N = [
+  { id: 'h', parent_id: null, side: null, full_name: 'Hakan Gedikli', member_user_id: 'u-h', status: 'aktif' },
+  { id: 'i', parent_id: 'h', side: 'L', full_name: 'Ismail Cimen', status: 'aktif' },
+  { id: 'z', parent_id: 'h', side: 'R', full_name: 'Zuleyha Sahin', member_user_id: 'u-z', status: 'aktif' },
+  { id: 'e', parent_id: 'i', side: 'L', full_name: 'Esma', status: 'aktif' },
+  { id: 'n', parent_id: 'z', side: 'R', full_name: 'Nursin Aras', status: 'aktif', phone: '05550000000' },
+  { id: 'a', parent_id: 'n', side: 'L', full_name: 'Ayla Kocaer', status: 'aktif' },
+  { id: 'y', parent_id: 'n', side: 'R', full_name: 'Nuray Saygınar', status: 'aktif' }
+];
+assert.equal(rootOf(N).id, 'h');
+assert.equal(childOf(N, 'z', 'R').id, 'n');
+assert.equal(legCount(N, 'h', 'L'), 2);
+assert.equal(legCount(N, 'h', 'R'), 4);
+assert.deepEqual(pathTo(N, 'y'), ['h', 'z', 'n', 'y']);
+assert.equal(slotFree(N, 'z', 'L'), true);
+assert.equal(slotFree(N, 'z', 'R'), false);
+assert.equal(slotFree(N, 'z', 'R', 'n'), true, 'kişinin kendi yeri boş sayılır');
+assert.equal(wouldCycle(N, 'z', 'y'), true, 'kendi alt ekibine taşınamaz');
+assert.equal(wouldCycle(N, 'z', 'h'), false);
+
+// Bekleyen üyeler ve yerleştirme önerisi
+const team = [{ user_id: 'u-h' }, { user_id: 'u-z' }, { user_id: 'u-new', sponsor_user_id: 'u-z' }, { user_id: 'u-x', sponsor_user_id: 'disari' }];
+assert.deepEqual(unplaced(team, N).map(m => m.user_id), ['u-new', 'u-x']);
+assert.deepEqual(suggestSlot(N, team[2]), { parentId: 'z', side: 'L' }, 'sponsorunun boş koluna');
+assert.deepEqual(suggestSlot(N, team[3]), { parentId: 'h', side: 'L' }, 'sponsoru yoksa köke');
+assert.deepEqual(suggestSlot([], team[2]), { parentId: null, side: null });
+
+// AI bağlamı: kişi ve notlar var, telefon yok
+const c = aiContext(N[4], N, [{ created_at: '2026-11-28T10:00:00Z', body: 'Hafta sonu sunum yapacak' }], 'Hakan');
+assert.ok(c.includes('ODAK KİŞİ: Nursin Aras'));
+assert.ok(c.includes('Zuleyha Sahin altında sağ kol'));
+assert.ok(c.includes('Hafta sonu sunum yapacak'));
+assert.ok(!c.includes('05550000000'), 'telefon AI\'ya gitmez');
+console.log('binary ağaç testleri geçti');

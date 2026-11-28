@@ -36,7 +36,7 @@ export const UNITS = [
   },
   {
     id: 'ekip', title: 'Ekip', icon: 'ti-users-group', group: 'team', phase: 2, live: true,
-    summary: 'Soy ağacı, aktiflik takibi, randevu ve etkinlik.',
+    summary: 'Binary ağaç (sol/sağ kol), aktiflik takibi, randevu ve etkinlik.',
     features: [
       'Ekip üyesi daveti ve rol yönetimi (sahip / lider / üye)',
       'Sponsor ilişkisine göre soy ağacı görünümü',

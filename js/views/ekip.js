@@ -5,6 +5,7 @@ import { esc, toast, trError } from '../ui.js';
 import { relativeDay } from '../kazanim/model.js';
 import { buildTree } from '../ekip/tree.js';
 import { pickerHTML, bindPicker } from '../ui/picker.js';
+import { mountBinary } from './binary.js';
 
 const KINDS = { sunum: 'Sunum', birebir: 'Birebir görüşme', egitim: 'Eğitim', etkinlik: 'Etkinlik', diger: 'Diğer' };
 const STATUS = { planli: 'Planlı', yapildi: 'Yapıldı', gelmedi: 'Gelmedi', iptal: 'İptal' };
@@ -18,7 +19,8 @@ export async function renderEkip(target, context) {
   const lead = isLead(ctx);
   const tabs = [
     { id: 'ekibim', label: 'Ekibim', icon: 'ti-users' },
-    { id: 'agac', label: 'Soy ağacı', icon: 'ti-hierarchy-2' },
+    { id: 'binary', label: 'Binary ağaç', icon: 'ti-binary-tree-2' },
+    { id: 'agac', label: 'Sponsor listesi', icon: 'ti-hierarchy-2' },
     { id: 'takvim', label: 'Takvim', icon: 'ti-calendar-event' },
     { id: 'siralama', label: 'Sıralama', icon: 'ti-trophy' },
     ...(lead ? [{ id: 'davet', label: 'Davet et', icon: 'ti-user-plus' }] : [])
@@ -72,6 +74,12 @@ async function load() {
 
 function draw() {
   el.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === s.tab));
+  if (s.tab === 'binary') {
+    const body = el.querySelector('#e-body');
+    body.innerHTML = '<div id="bn-root"></div>';
+    mountBinary(body.firstChild, ctx, s.team);
+    return;
+  }
   el.querySelector('#e-body').innerHTML = { ekibim: viewTeam, agac: viewTree, takvim: viewCalendar, siralama: viewRanking, davet: viewInvites }[s.tab]();
 }
 
@@ -339,8 +347,9 @@ async function setRsvp(id, to) {
 }
 
 async function onSubmit(e) {
-  e.preventDefault();
   const form = e.target;
+  if (!['appt', 'invite'].includes(form.dataset.form)) return;
+  e.preventDefault();
   const btn = form.querySelector('[type="submit"]');
   btn.disabled = true;
   try {

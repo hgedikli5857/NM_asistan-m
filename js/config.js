@@ -5,4 +5,4 @@ export const SUPABASE_URL = 'https://dpiuyhwjvagezsuhgqxp.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_df7D0hq4YaF3B-Ph9-KgRg_mBAsqpIx';
 
 export const APP_NAME = 'NM Departmanı';
-export const APP_VERSION = '3.19.0 — Ortak alanlar: Akademi, ekip programları';
+export const APP_VERSION = '3.20.0 — Binary ağaç: sol/sağ kol, bonus dilimi, notlar, AI strateji';
