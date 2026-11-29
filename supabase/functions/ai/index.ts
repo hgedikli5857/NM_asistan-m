@@ -5,6 +5,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const DAILY_LIMIT = 60;
 const MODEL = 'claude-haiku-5-5';
+const QUALITY_MODEL = 'claude-sonnet-5-5'; // Reels senaryosu gibi Türkçe kalitesi önemli işler
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -50,7 +51,7 @@ Deno.serve(async (req: Request) => {
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: MODEL, max_tokens, thinking: { type: 'disabled' }, ...(system ? { system } : {}), messages })
+      body: JSON.stringify({ model: body.model === 'quality' ? QUALITY_MODEL : MODEL, max_tokens, thinking: { type: body.model === 'quality' ? 'between_tools' : 'disabled' }, ...(system ? { system } : {}), messages })
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) return json({ error: 'upstream', message: data?.error?.message || `HTTP ${r.status}` }, 502);

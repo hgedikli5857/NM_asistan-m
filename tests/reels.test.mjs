@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { TEMPLATES, SCENE_COUNT, REEL_TOTAL, defaultStoryboard, normalizeStoryboard, normalizeHandle, normalizeKeyword,
+import { wrapScene, TEMPLATES, SCENE_COUNT, REEL_TOTAL, defaultStoryboard, normalizeStoryboard, normalizeHandle, normalizeKeyword,
   reelFindings, aiStoryboardPrompt, parseAiStoryboard, suggestCaption, pickMimeType, reelSupport, wrapWords,
   previewTime, reelFileName } from '../js/pazarlama/reels.js';
 
@@ -32,10 +32,13 @@ for (const c of ['Gelir ifadesi', 'Yasak terim', 'Sağlık iddiası', 'Emoji']) 
 
 // AI senaryosu: istem kuralları içerir; yanıt normalize edilir; eksik yanıt hata verir
 const prompt = aiStoryboardPrompt('İşimin yanında akşamlarım', sb);
-assert.ok(prompt.includes('"siz"') && prompt.includes('GİRİŞİM') && prompt.includes('Emoji yok'));
+assert.ok(prompt.includes('"sen"') && prompt.includes('GİRİŞİM') && prompt.includes('emoji') && prompt.includes('Uydurma kişisel ayrıntı'));
 const ai = parseAiStoryboard({ scenes: [1, 2, 3, 4].map(i => ({ top: `Başlık ${i}\nikinci`, bot: `Alt ${i}\nsatır` })), slogan: 'S1\nS2', cta: 'Merak ediyorsanız yorumlara yazın:' }, sb);
-assert.equal(ai.scenes[3].top, 'Başlık 4\nikinci'); assert.equal(ai.handle, '@h.gedikli.official'); assert.equal(ai.kw, 'GİRİŞİM');
+assert.equal(ai.scenes[3].top, 'Başlık 4 ikinci'); assert.equal(ai.handle, '@h.gedikli.official'); assert.equal(ai.kw, 'GİRİŞİM');
 assert.throws(() => parseAiStoryboard({ scenes: [{ top: 'x' }] }, sb));
+// Uzun cümle dengeli bölünür: kelime bölünmez, son satırda tek kelime kalmaz
+const w = wrapScene('Sen de ilk sesi duyunca telefona uzanıp ertelemeye basıyor musun?', 30, 4).split('\n');
+assert.ok(w.length === 3 && w.every(l => l.length <= 30) && w[2].split(' ').length > 1, JSON.stringify(w));
 
 // Caption önerisi anahtar kelimeyi içerir ve uyumlu
 const cap = suggestCaption(sb, 'Mesai bitince');

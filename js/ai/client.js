@@ -5,6 +5,8 @@ export const AI_KEY = 'nmd_anthropic_key';
 const LEGACY_AI_KEY = 'nma_api_key';
 const CONSENT_KEY = 'nmd_ai_share_prospects';
 const MODEL = 'claude-haiku-5-5';
+// Türkçe metin kalitesinin önemli olduğu işler (Reels senaryosu) için güçlü model
+const QUALITY_MODEL = 'claude-sonnet-5-5';
 
 export const getApiKey = () => localStorage.getItem(AI_KEY) || localStorage.getItem(LEGACY_AI_KEY) || '';
 
@@ -30,9 +32,9 @@ export async function aiAvailable() {
   return (await serverReady()) || !!getApiKey();
 }
 
-export async function aiChat({ system, messages, maxTokens = 500 }) {
+export async function aiChat({ system, messages, maxTokens = 500, quality = false }) {
   if (await serverReady()) {
-    const r = await invoke({ system, messages, max_tokens: maxTokens });
+    const r = await invoke({ system, messages, max_tokens: maxTokens, ...(quality ? { model: 'quality' } : {}) });
     if (r.data?.text) return r.data.text;
     if (r.error === 'limit') throw new Error(`Bugünkü AI kullanım hakkın doldu (${r.limit}). Yarın yenilenir.`);
     if (r.error !== 'no_server_key') throw new Error(r.message || 'AI sunucusu yanıt vermedi.');
@@ -44,7 +46,7 @@ export async function aiChat({ system, messages, maxTokens = 500 }) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01',
       'anthropic-dangerous-direct-browser-access': 'true' },
-    body: JSON.stringify({ model: MODEL, max_tokens: maxTokens, ...(system ? { system } : {}), messages })
+    body: JSON.stringify({ model: quality ? QUALITY_MODEL : MODEL, max_tokens: maxTokens, thinking: { type: quality ? 'between_tools' : 'disabled' }, ...(system ? { system } : {}), messages })
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) throw new Error(data?.error?.message || `HTTP ${resp.status}`);

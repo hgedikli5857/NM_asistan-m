@@ -1270,7 +1270,7 @@ async function reelAi(btn) {
   err.textContent = '';
   const old = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<i class="ti ti-loader-2" aria-hidden="true"></i> Yazılıyor…';
   try {
-    const text = await aiChat({ maxTokens: 700, messages: [{ role: 'user', content: aiStoryboardPrompt(topic, s.reel.sb) }] });
+    const text = await aiChat({ maxTokens: 1200, quality: true, messages: [{ role: 'user', content: aiStoryboardPrompt(topic, s.reel.sb) }] });
     s.reel.sb = parseAiStoryboard(extractJSON(text), s.reel.sb);
     s.reel.prev = 0; draw();
     toast('Senaryo hazır; kendi hayatınıza göre düzenleyin.');

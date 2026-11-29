@@ -181,21 +181,64 @@ export function reelFindings(sb) {
 }
 
 // AI ile senaryo
+// Not: AI'a satır/karakter sınırı verilmez (cümleleri ortadan böldürüyordu); tam cümle yazar,
+// satırlara bölmeyi uygulama kelime bütünlüğünü koruyarak yapar (wrapScene).
 export function aiStoryboardPrompt(topic, sb) {
-  return `Instagram Reels için 4 sahnelik kısa video senaryosu yaz. Video yazı ağırlıklı; görüntü sahne başına stok klip ya da kişinin kendi çekimi.
+  return `Instagram Reels için ${SCENE_COUNT} sahnelik kısa, yazı ağırlıklı bir video senaryosu yaz. Her sahnede arka planda stok video ya da kişinin kendi çekimi olacak; ekranda büyük bir başlık ve altında bir alt yazı görünecek.
+
 Konu: ${topic}
-Kişi: işinin yanında bireysel girişimcilik (doğrudan satış) yapan, sağlık ve kişisel gelişim alanında bir girişimci.
-Ton: samimi ama profesyonel, gerçekçi, abartısız. İzleyiciye "siz" diye hitap et. Emoji yok.
-Yasaklar: kazanç, gelir, para, prim rakamı; "işimi bıraktım" gibi gerçek dışı hikâye; sağlık iddiası (tedavi, iyileşme, zayıflama); "network marketing" ve "MLM" kelimeleri.
-Her sahne: "top" = 2 satır başlık (1. satır en fazla 18 karakter, 2. satır en fazla 18 karakter), "bot" = 2 satır alt yazı (her satır en fazla 24 karakter). Satırları \\n ile ayır.
-"slogan" 2 satır, "cta" tek cümle ve sonu "yorumlara yazın:" ile bitsin (anahtar kelime ayrıca gösterilecek: ${sb.kw}).
-Sadece şu biçimde JSON döndür:
-{"scenes":[{"top":"...","bot":"..."},{"top":"...","bot":"..."},{"top":"...","bot":"..."},{"top":"...","bot":"..."}],"slogan":"...","cta":"..."}`;
+Anlatan: işinin yanında sağlık ve kişisel gelişim alanında kendi girişimini yürüten biri.
+Şahıs: 1. ve 4. sahne izleyiciye "sen" diye seslenir; 2. ve 3. sahne anlatanın kendi deneyimidir ("ben"). Aynı cümlede ikisini karıştırma.
+Uydurma kişisel ayrıntı ekleme (çocuk, eş, meslek, şehir, isim, yaş gibi); herkesin yaşayabileceği genel ama canlı anlar kullan. Kişi kendi ayrıntısını sonra ekleyecek.
+
+Akış (her sahne bir öncekinin devamı, birlikte tek bir hikâye):
+1. Giriş: izleyiciyi durduran tanıdık bir gözlem ya da soru.
+2. Gerçek bir an: anlatanın yaşadığı somut bir durum (zaman, yer, his).
+3. Fark ettiği şey: o andan çıkardığı basit, dürüst bir ders.
+4. Küçük adım: izleyicinin bugün deneyebileceği tek, somut bir şey.
+
+Her sahne:
+- "top": 2-5 kelimelik başlık. Kendi başına okunduğunda anlamı tam bir ifade olsun, yarım kalmış cümle olmasın (iyi: "Alarm yine çaldı", "Her şey küçük başladı"; kötü: "Sabah olunca ve", "Başarı için yapmanız").
+- "bot": tek, doğal bir cümle, 6-14 kelime. Satır sonu (\\n) koyma; satırlara uygulama böler.
+
+Türkçe kalitesi (en önemli kural):
+- Gündelik konuşma Türkçesi; bir Türk içerik üreticisinin ağzından çıkmış gibi. Çeviri kokan yapı kullanma ("...olarak", "...yapmak önemlidir", "hayatını değiştir", "potansiyelini keşfet" gibi klişeler yok).
+- Ekler, zamanlar ve özne-yüklem uyumu doğru olsun. Devrik ya da eksik cümle kurma.
+- Her cümleyi sesli okuyormuş gibi kontrol et; anlamsız ya da tuhaf duran bir ifade varsa yeniden yaz.
+
+Yasaklar: kazanç, gelir, para, prim ya da rakam; gerçek dışı başarı hikâyesi ("işimi bıraktım" gibi); sağlık iddiası (tedavi, iyileşme, zayıflama); "network marketing" ve "MLM"; emoji.
+
+Kapanış:
+- "slogan": 3-6 kelimelik akılda kalan bir söz.
+- "cta": tek cümle, "yorumlara yaz:" ile bitsin (anahtar kelime ayrıca gösterilecek: ${sb.kw}).
+
+Örnek (başka bir konu, yalnızca üslup için):
+{"scenes":[{"top":"Kahvem hep soğuyordu","bot":"Sabahları masaya oturur, telefona dalar ve kahvemi unuturdum."},{"top":"Bir sabah fark ettim","bot":"Yarım saat geçmişti ve daha hiçbir şeye başlamamıştım."},{"top":"Sorun zaman değilmiş","bot":"Güne nereden başlayacağımı bilmediğim için oyalanıyormuşum."},{"top":"Şimdi tek bir not","bot":"Akşamdan yarının ilk işini bir kâğıda yazıp masaya bırakıyorum."}],"slogan":"Küçük bir not, sakin bir sabah","cta":"Sen de denemek istersen yorumlara yaz:"}
+
+Sadece JSON döndür, başka açıklama yazma:
+{"scenes":[{"top":"...","bot":"..."}],"slogan":"...","cta":"..."}`;
 }
-// j: AI yanıtından çıkarılmış JSON nesnesi (extractJSON ile)
+// Tam cümleyi ekrana uygun, dengeli satırlara böl (kelime bölmeden): önce en az satır,
+// sonra satır uzunlukları birbirine yakın; böylece son satırda tek kelime kalmaz.
+export function wrapScene(text, maxW, maxLines) {
+  const flat = String(text || '').replace(/\s*\n\s*/g, ' ').trim();
+  if (!flat) return '';
+  const len = x => x.length;
+  for (let n = 1; n <= maxLines; n++) {
+    for (let w = Math.ceil(flat.length / n); w <= maxW; w++) {
+      const lines = wrapWords(len, flat, w);
+      if (lines.length <= n) return lines.join('\n');
+    }
+  }
+  return wrapWords(len, flat, maxW).slice(0, maxLines).join('\n');
+}
 export function parseAiStoryboard(j, current) {
   if (!j || !Array.isArray(j.scenes) || j.scenes.length < SCENE_COUNT) throw new Error('AI senaryosu eksik geldi, tekrar deneyin.');
-  return normalizeStoryboard({ ...current, v: REEL_SCHEMA, mode: 'ai', src: '', scenes: j.scenes.slice(0, SCENE_COUNT).map(x => ({ ...x, sec: SCENE_LEN })), slogan: j.slogan, cta: j.cta });
+  const scenes = j.scenes.slice(0, SCENE_COUNT).map(x => {
+    const top = wrapScene(x.top, 20, 2), bot = wrapScene(x.bot, 30, 4);
+    return { top, bot, sec: readSec(`${top} ${bot}`) };
+  });
+  return normalizeStoryboard({ ...current, v: REEL_SCHEMA, mode: 'ai', src: '', scenes, slogan: wrapScene(j.slogan, 20, 2), cta: String(j.cta || '').trim() });
 }
 
 // Paylaşım metni önerisi (caption)
