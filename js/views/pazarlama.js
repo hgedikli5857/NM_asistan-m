@@ -2,7 +2,7 @@
 import { supabase } from '../supabase.js';
 import { esc, toast, trError, todayISO } from '../ui.js';
 import { PILLARS, pillarLabel, FORMATS, PLATFORMS, POST_STATUS, IDEAS } from '../pazarlama/content.js';
-import { checkMessage } from '../iletisim/uyum.js';
+import { checkMessage, mergeFindings } from '../iletisim/uyum.js';
 import { aiChat, aiAvailable, ETHICS, extractJSON } from '../ai/client.js';
 import { TEMPLATES, defaultStoryboard, normalizeStoryboard, normalizeHandle, normalizeKeyword,
   reelFindings, aiStoryboardPrompt, parseAiStoryboard, suggestCaption, reelSupport, drawReelFrame, previewTime,
@@ -1819,16 +1819,18 @@ function igDialog() {
   igUpdate();
 }
 
+// Uyum bulgusu: tür, nerede geçtiği, hangi kelime, ne yapmalı
+const findingHtml = x => `<p><strong>${esc(x.cat)}</strong>${x.where?.length ? ` <span class="small">(${esc(x.where.join(', '))})</span>` : ''}: "${x.hits.map(esc).join('", "')}" — ${esc(x.tip)}</p>`;
 function igFindings() {
   const cap = el.querySelector('#ig-cap')?.value || '';
-  return [...deckFindings(s.kar.deck), ...checkMessage(cap)].filter(x => x.level === 'yuksek');
+  return mergeFindings([['karusel sayfaları', deckFindings(s.kar.deck)], ['açıklama', checkMessage(cap)]]).filter(x => x.level === 'yuksek');
 }
 function igUpdate() {
   const cap = el.querySelector('#ig-cap'); if (!cap) return;
   el.querySelector('#ig-len').textContent = cap.value.length;
   const f = igFindings();
   el.querySelector('#ig-check').innerHTML = f.length
-    ? `<div class="check-box warn">${f.map(x => `<p><strong>${esc(x.cat)}:</strong> "${x.hits.map(esc).join('", "')}" — ${esc(x.tip)}</p>`).join('')}<p><strong>Marka filtresi uyarısı varken yayınlanamaz.</strong></p></div>`
+    ? `<div class="check-box warn">${f.map(findingHtml).join('')}<p><strong>Marka filtresi uyarısı varken yayınlanamaz.</strong> İşaretli kelimeyi değiştirince yayın açılır.</p></div>`
     : '<div class="check-box ok"><i class="ti ti-shield-check" aria-hidden="true"></i> Marka ve uyum kontrolü: sorun yok</div>';
   el.querySelector('#ig-go').disabled = !!f.length || !el.querySelector('#ig-ok').checked;
 }
@@ -1935,7 +1937,7 @@ async function ensurePost(scope) {
 }
 
 function igpFindings(scope, caption) {
-  return [...checkMessage(caption), ...(scope === 'reels' ? reelFindings(s.reel.sb) : [])].filter(x => x.level === 'yuksek');
+  return mergeFindings([['açıklama', checkMessage(caption)], ...(scope === 'reels' ? [['video metni', reelFindings(s.reel.sb)]] : [])]).filter(x => x.level === 'yuksek');
 }
 
 function igpDialog(scope) {
@@ -1967,7 +1969,7 @@ function igpUpdate() {
   dlg.querySelector('#igp-len').textContent = cap.value.length;
   const f = igpFindings(dlg.dataset.scope, cap.value);
   dlg.querySelector('#igp-check').innerHTML = f.length
-    ? `<div class="check-box warn">${f.map(x => `<p><strong>${esc(x.cat)}:</strong> "${x.hits.map(esc).join('", "')}" — ${esc(x.tip)}</p>`).join('')}<p><strong>Uyum uyarısı varken yayınlanamaz.</strong></p></div>`
+    ? `<div class="check-box warn">${f.map(findingHtml).join('')}<p><strong>Uyum uyarısı varken yayınlanamaz.</strong> İşaretli kelimeyi değiştirince yayın açılır.</p></div>`
     : '<div class="check-box ok"><i class="ti ti-shield-check" aria-hidden="true"></i> Marka ve uyum kontrolü: sorun yok</div>';
   dlg.querySelector('#igp-go').disabled = !!f.length || !dlg.querySelector('#igp-ok').checked;
 }

@@ -32,7 +32,9 @@ const RULES = [
     cat: 'Sağlık iddiası', level: 'yuksek',
     tip: 'Ürünler ilaç değildir. "Destekler", "kullanıcı deneyimi" gibi ifadeler bile dikkat ister; hastalık adı anma.',
     patterns: [
-      /tedavi/i, /iyile[şs]/i, /hastal[ıi][kğ]/i, /şifa/i, /\bgeçir(ir|di|iyor)/i,
+      /tedavi/i, /iyile[şs]/i, /hastal[ıi][kğ]/i, /şifa/i,
+      // "geçirdi" yalnızca sağlık bağlamında: "ağrımı geçirdi" evet, "vakit geçiriyor" hayır
+      /(ağr[ıi]|sız[ıi]|sanc[ıi]|şikayet|rahatsızl[ıi]|ödem|sivilce|akne|uykusuzlu)\S*\s+(\S+\s+){0,2}geçir(ir|di|iyor|ecek|mi[şs])/i,
       /kanser/i, /diyabet|şeker hastal/i, /tansiyon/i, /kolesterol/i, /romatizma|fıtık|migren/i,
       /ilaç\s*(yerine|gibi|gerek)/i, /ilac[ıi]\s*b[ıi]rak/i, /ağr[ıi](y[ıi])?\s*(kes|geçir|yok\s*et|biter)/i,
       /kilo\s*verdir/i, /zayıflat/i, /bağışıklı[gğ][ıi]\s*güçlendir/i, /mucize/i
@@ -72,6 +74,19 @@ export function checkMessage(text) {
     if (hits.size) findings.push({ cat: rule.cat, level: rule.level, tip: rule.tip, hits: [...hits] });
   }
   return findings;
+}
+
+// Birden çok metnin bulgularını türüne göre tek satırda topla; nerede geçtiğini de yaz
+// parts: [['açıklama', findings], ['karusel sayfaları', findings], ...]
+export function mergeFindings(parts) {
+  const by = new Map();
+  for (const [where, list] of parts) for (const f of list) {
+    const cur = by.get(f.cat) || { ...f, hits: [], where: [] };
+    for (const h of f.hits) if (!cur.hits.some(x => x.toLocaleLowerCase('tr-TR') === h.toLocaleLowerCase('tr-TR'))) cur.hits.push(h);
+    if (where && !cur.where.includes(where)) cur.where.push(where);
+    by.set(f.cat, cur);
+  }
+  return [...by.values()];
 }
 
 // Otomatik düzeltilebilen ifadeleri düzelt (ör. "network marketing" → "bireysel girişimcilik", "bant" → "patch")
