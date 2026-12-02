@@ -102,9 +102,20 @@ Deno.serve(async (req: Request) => {
       const video = body.kind !== 'foto';
       if (pixKey) {
         try {
-          let res = await pixabay(pixKey, q, video, page);
+          const lang = body.lang === 'en' ? 'en' : 'tr';
+          let res = await pixabay(pixKey, q, video, page, lang);
           let used = q;
-          if (!res.items.length && page === 1) {
+          // Arşiv küçük ve tüm kelimeler birlikte aranıyor: sonuç azsa son kelimeyi atarak genişlet, sonuçları birleştir
+          if (page === 1 && res.items.length < 8) {
+            const words = q.split(/\s+/).filter(Boolean);
+            for (let n = words.length - 1; n >= 1 && res.items.length < 12; n--) {
+              const more = await pixabay(pixKey, words.slice(0, n).join(' '), video, 1, lang).catch(() => null);
+              if (!more) break;
+              const seen = new Set(res.items.map((x: { id: number }) => x.id));
+              res = { ...res, items: [...res.items, ...more.items.filter((x: { id: number }) => !seen.has(x.id))], more: false };
+            }
+          }
+          if (!res.items.length && page === 1 && lang === 'tr') {
             const en = await toEnglish(q);
             if (en && en !== q.toLowerCase()) { res = await pixabay(pixKey, en, video, page, 'en'); used = en; }
           }

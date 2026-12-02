@@ -1886,12 +1886,41 @@ function reelMedia(i, kind) {
   const text = `${sc.top} ${sc.bot}`.replace(/\n/g, ' ').trim();
   openPicker(el.querySelector('#p-dialog'), { scope: 'reels', kind, label: `Sahne ${i + 1}`,
     query: queryFrom(sc.top || sc.bot || r.topic), prompt: [r.topic, text].filter(Boolean).join(' — ').slice(0, 400),
+    suggest: s.ai ? () => mediaSuggest(r.topic, text, 'dikey Reels sahnesi', r.sb.scenes.filter((_, j) => j !== i).map(x => `${x.top} ${x.bot}`.replace(/\n/g, ' '))) : null,
     onPick: (file, credit) => setClip(i, file, credit) });
 }
 function gMedia(kind) {
   const g = s.gon;
+  const text = [g.topic, g.caption].filter(Boolean).join(' — ').slice(0, 400);
   openPicker(el.querySelector('#p-dialog'), { scope: 'gonderi', kind, label: 'Gönderi', query: queryFrom(g.topic), prompt: g.topic,
+    suggest: s.ai && text ? () => mediaSuggest(g.topic, text, 'Instagram gönderisi (4:5 fotoğraf)') : null,
     onPick: file => gPick(file, false) });
+}
+
+// Sahne metni duygusal/soyut ("O gece fark ettim"); stok siteleri ise görünen şeyi İngilizce etiketle arar.
+// AI sahneyi görünür bir ana çevirir: 3 İngilizce arama + AI görsel için Türkçe tarif. Sahne başına önbellekli.
+const suggCache = new Map();
+async function mediaSuggest(topic, text, where, others = []) {
+  const key = `${topic}|${text}`;
+  if (suggCache.has(key)) return suggCache.get(key);
+  // Diğer sahnelere verilen öneriler: aynı videoyu her sahnede önermesin
+  const used = others.map(o => suggCache.get(`${topic}|${o}`)?.queries || []).flat();
+  const reply = await aiChat({ maxTokens: 300, messages: [{ role: 'user', content:
+`Bir ${where} için arka plan görüntüsü arıyorum.
+Videonun konusu: ${topic || '-'}
+Bu sahnede ekranda yazan: ${text || '-'}
+
+Bu sahneyi en iyi anlatan, kamerada GÖRÜNEN somut bir anı düşün (kişi, mekân, eylem, ışık). Duyguyu görüntüyle ver; soyut kavram yazma.
+1) Pixabay stok video sitesinde aranacak 3 farklı İngilizce arama yaz. Pixabay'ın arşivi küçük ve tüm kelimeleri birlikte arar; bu yüzden her arama 1-3 kelime olsun ve en yaygın etiketlerden oluşsun (ör. "smartphone night", "tired woman", "sunset walk", "coffee morning"). En olası olanı ilk sıraya yaz; üçü farklı açılardan olsun (yakın plan nesne / kişi / ortam). Tek başına genel bir nesne ("smartphone") yerine bu sahneye özgü kişi + eylemi tercih et.${used.length ? `
+Bu videonun diğer sahneleri için şunlar zaten önerildi, aynılarını tekrarlama: ${[...new Set(used)].join(', ')}` : ''}
+2) Aynı anı AI görsel üretimi için tek cümlelik Türkçe tarifle anlat (yazısız, sade arka plan).
+Sadece JSON döndür: {"q":["...","...","..."],"tr":"..."}` }] });
+  const j = extractJSON(reply) || {};
+  const queries = (Array.isArray(j.q) ? j.q : []).map(x => String(x).toLowerCase().replace(/[^a-z0-9 \-]/g, ' ').replace(/\s+/g, ' ').trim())
+    .filter(x => x.length > 2).slice(0, 3);
+  const out = { queries, prompt: String(j.tr || '').trim().slice(0, 400) };
+  if (queries.length) suggCache.set(key, out);
+  return out;
 }
 
 const whenLabel = p => p ? `${new Date(p.planned_for + 'T12:00').toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })} ${hhmm(p.post_time)}` : '';

@@ -68,7 +68,9 @@ export async function openPicker(dlg, opts) {
     { id: 'ai', label: 'AI görsel', icon: 'ti-sparkles', ok: st.gorsel }
   ];
   const p = { kind: opts.kind || kinds.find(k => k.ok)?.id || kinds[0].id, q: opts.query || '', items: [], page: 1, more: false,
-    sel: null, busy: false, prompt: opts.prompt || '', style: 'dogal', ai: null, err: '' };
+    sel: null, busy: false, prompt: opts.prompt || '', style: 'dogal', ai: null, err: '',
+    // AI arama önerileri: sahneyi stok sitesinin anladığı görsel, İngilizce kelimelere çevirir
+    sugg: null, suggBusy: !!opts.suggest, lang: 'tr' };
   const oran = opts.scope === 'reels' ? '9:16' : '4:5';
 
   function body() {
@@ -93,6 +95,7 @@ export async function openPicker(dlg, opts) {
     return `<form class="mp-search" data-mp-form>
         <input id="mp-q" type="search" value="${esc(p.q)}" placeholder="${p.kind === 'video' ? 'Ör. sabah kahvesi, yürüyüş, çalışma masası' : 'Ör. sağlıklı kahvaltı, doğa, ev ofisi'}" aria-label="Arama" enterkeyhint="search">
         <button class="btn btn-primary" type="submit" ${p.busy ? 'disabled' : ''}><i class="ti ti-search" aria-hidden="true"></i> Ara</button></form>
+      ${suggHtml()}
       ${p.note ? `<p class="small muted">${esc(p.note)}</p>` : ''}
       ${p.items.length ? `<ul class="mp-grid" role="listbox" aria-label="Sonuçlar">${p.items.map((it, i) => `<li>
           <button type="button" role="option" aria-selected="${p.sel === i}" data-mp="pick" data-i="${i}" class="mp-tile">
@@ -102,6 +105,13 @@ export async function openPicker(dlg, opts) {
         ${p.more ? `<div class="quick"><button type="button" class="btn btn-ghost" data-mp="more" ${p.busy ? 'disabled' : ''}>Daha fazla göster</button></div>` : ''}
         <p class="small muted">Görseller ${p.source === 'Pexels' ? '<a href="https://www.pexels.com" target="_blank" rel="noopener">Pexels</a>' : '<a href="https://pixabay.com" target="_blank" rel="noopener">Pixabay</a>'}'tan; ticari kullanım ücretsiz. Yatay videolar dikey olarak ortadan kırpılır.</p>`
       : p.busy ? '<p class="muted">Aranıyor…</p>' : p.searched ? '<p class="muted">Sonuç yok. Daha genel bir kelime dene (ör. "sabah", "kahve", "doğa") ya da İngilizce yaz (ör. "morning coffee").</p>' : ''}`;
+  }
+  function suggHtml() {
+    if (p.suggBusy) return '<p class="small muted"><i class="ti ti-loader-2" aria-hidden="true"></i> Sahneye uygun arama kelimeleri hazırlanıyor…</p>';
+    if (!p.sugg?.queries?.length) return '';
+    return `<div class="mp-sugg"><span class="small muted">Sahneye uygun aramalar:</span>
+      <div class="chips" role="group" aria-label="Önerilen aramalar">${p.sugg.queries.map(q =>
+        `<button type="button" class="chip" data-mp="sugg" data-q="${esc(q)}" aria-pressed="${p.q === q}">${esc(q)}</button>`).join('')}</div></div>`;
   }
   function foot() {
     if (p.kind === 'ai' || p.sel === null) return '';
@@ -120,12 +130,13 @@ export async function openPicker(dlg, opts) {
       ${foot()}</div>`;
   }
 
-  async function search(page = 1) {
-    const q = (dlg.querySelector('#mp-q')?.value || p.q).trim();
+  async function search(page = 1, lang, forced) {
+    const q = (forced || dlg.querySelector('#mp-q')?.value || p.q).trim();
+    if (lang) p.lang = lang; else if (page === 1) p.lang = p.sugg?.queries?.includes(q) ? 'en' : 'tr';
     if (q.length < 2) { p.err = 'Aramak için en az 2 harf yaz.'; draw(); return; }
     p.q = q; p.busy = true; p.err = ''; if (page === 1) { p.items = []; p.sel = null; } draw();
     try {
-      const d = await call({ action: 'stok', q, kind: p.kind, page });
+      const d = await call({ action: 'stok', q, kind: p.kind, page, lang: p.lang });
       p.items = page === 1 ? d.items : [...p.items, ...d.items]; p.page = page; p.more = d.more; p.searched = true; p.source = d.source || 'Pixabay';
       if (d.q && d.q !== q) { p.note = `"${q}" için sonuç yoktu; İngilizce "${d.q}" olarak arandı.`; p.q = d.q; } else if (page === 1) p.note = '';
     } catch (e) { p.err = e.message; }
@@ -158,8 +169,9 @@ export async function openPicker(dlg, opts) {
     const b = e.target.closest('[data-mp]'); if (!b) return;
     const a = b.dataset.mp;
     if (a === 'close') dlg.close();
-    else if (a === 'kind' && !p.busy) { p.prompt = dlg.querySelector('#mp-prompt')?.value ?? p.prompt; p.kind = b.dataset.id; p.items = []; p.sel = null; p.searched = false; p.err = ''; draw(); if (p.kind !== 'ai' && p.q && kinds.find(k => k.id === p.kind).ok) search(); }
+    else if (a === 'kind' && !p.busy) { p.prompt = dlg.querySelector('#mp-prompt')?.value ?? p.prompt; p.kind = b.dataset.id; p.items = []; p.sel = null; p.searched = false; p.err = ''; draw(); if (p.kind !== 'ai' && p.q && kinds.find(k => k.id === p.kind).ok) search(1, undefined, p.q); }
     else if (a === 'pick') { p.sel = +b.dataset.i; draw(); }
+    else if (a === 'sugg' && !p.busy) { p.q = b.dataset.q; search(1, 'en', p.q); }
     else if (a === 'more') search(p.page + 1);
     else if (a === 'use') useStock();
     else if (a === 'style') { p.prompt = dlg.querySelector('#mp-prompt')?.value ?? p.prompt; p.style = b.dataset.id; draw(); }
@@ -171,5 +183,13 @@ export async function openPicker(dlg, opts) {
   dlg.onclose = () => { dlg.onclick = null; dlg.onsubmit = null; dlg.onclose = null; };
   draw();
   if (!dlg.open) dlg.showModal();
-  if (p.kind !== 'ai' && p.q && kinds.find(k => k.id === p.kind).ok) search();
+  const canStock = () => p.kind !== 'ai' && kinds.find(k => k.id === p.kind).ok;
+  if (!opts.suggest) { if (canStock() && p.q) search(); return; }
+  // Önce sahneye uygun öneriler; ilk öneriyle otomatik ara. Öneri gelmezse eski yönteme dön.
+  try { p.sugg = await opts.suggest(); } catch { p.sugg = null; }
+  p.suggBusy = false;
+  if (!dlg.open) return;
+  if (p.sugg?.prompt && (!p.prompt || p.prompt === opts.prompt)) p.prompt = p.sugg.prompt;
+  if (p.sugg?.queries?.length) p.q = p.sugg.queries[0];
+  if (canStock() && p.q) search(1, p.sugg?.queries?.length ? 'en' : 'tr', p.q); else draw();
 }

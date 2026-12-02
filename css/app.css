@@ -1033,3 +1033,5 @@ dialog.bt-sheet { overflow-x: hidden; }
   .bt-wrap { max-height: 64vh; }
   dialog.bt-sheet { width: 100%; max-width: 100%; max-height: 92vh; margin: auto auto 0; border-radius: 16px 16px 0 0; }
 }
+.mp-sugg { margin: -4px 0 10px; }
+.mp-sugg .chips { margin-top: 4px; }
