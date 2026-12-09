@@ -1035,3 +1035,28 @@ dialog.bt-sheet { overflow-x: hidden; }
 }
 .mp-sugg { margin: -4px 0 10px; }
 .mp-sugg .chips { margin-top: 4px; }
+
+/* ---------- Liste çalışması ---------- */
+.lw-head { display: flex; align-items: center; gap: 18px; }
+.lw-count { display: flex; flex-direction: column; align-items: center; min-width: 76px; }
+.lw-count strong { font-family: var(--font-display, inherit); font-size: 2.6rem; line-height: 1; color: var(--gold-600); }
+.lw-count span { font-size: .78rem; color: var(--muted); }
+.lw-goal { flex: 1; min-width: 0; }
+.lw-steps { margin: 12px 0; }
+.lw-cat-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.lw-cat-head > i { font-size: 1.8rem; color: var(--gold-600); }
+.lw-cat-head h2 { margin: 0; }
+.lw-prompts { margin: 0 0 12px; padding-left: 20px; }
+.lw-prompts li { margin: 2px 0; }
+.lw-actions { flex-wrap: wrap; }
+.lw-cats { margin-top: 10px; }
+.lw-counter { font-size: 1.05rem; margin: 6px 0 10px; }
+.lw-pick { list-style: none; margin: 0 0 12px; padding: 0; max-height: 60vh; overflow-y: auto; }
+.lw-pick li label { display: flex; align-items: center; gap: 10px; padding: 9px 4px; border-bottom: 1px solid var(--border); min-height: 44px; }
+.lw-pick .p-name { flex: 1; min-width: 0; }
+.lw-open { margin-top: 8px; }
+.lw-shared { list-style: none; margin: 0 0 12px; padding: 0; }
+.lw-shared li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.lw-shared li > span:first-of-type { flex: 1; }
+.lw-star { color: var(--gold-500); }
+.lw-group h3 { margin: 12px 0 4px; }

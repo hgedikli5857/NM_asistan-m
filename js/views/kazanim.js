@@ -10,15 +10,18 @@ import {
   readLegacy, mapLegacy
 } from '../kazanim/model.js';
 import { crmSummaryHTML, crmMessages, messagesHTML, crmAutoSync, resultText, crmWaiting } from '../crm/client.js';
+import { LIST_CATEGORIES, LIST_GOALS, categoryLabel, nextGoal, parseBulk, splitNew, contactsToText, spreadFollowUps } from '../kazanim/liste.js';
 
 const TABS = [
   { id: 'bugun', label: 'Bugün', icon: 'ti-sun' },
   { id: 'adaylar', label: 'Adaylar', icon: 'ti-address-book' },
+  { id: 'liste', label: 'Liste çalışması', icon: 'ti-list-check' },
   { id: 'huni', label: 'Satış hunisi', icon: 'ti-filter' }
 ];
 const IMPORT_FLAG = 'nmd_legacy_import_done';
 
-let state = { tab: 'bugun', prospects: [], tasks: [], filter: { q: '', temp: '', stage: '', tag: '' } };
+let state = { tab: 'bugun', prospects: [], tasks: [], filter: { q: '', temp: '', stage: '', tag: '' },
+  lw: { step: 'tur', cat: 0, draft: {}, pick: null, share: undefined } };
 let el, ctx;
 
 // ====================================================================
@@ -80,6 +83,7 @@ function draw() {
   const body = el.querySelector('#k-body');
   if (state.tab === 'bugun') body.innerHTML = viewToday();
   else if (state.tab === 'adaylar') body.innerHTML = viewList();
+  else if (state.tab === 'liste') { body.innerHTML = viewListWork(); lwPreview(); }
   else body.innerHTML = viewFunnel();
 }
 
@@ -431,15 +435,26 @@ function onClick(e) {
     case 'import': runImport(b); break;
     case 'crm-msgs': showCrmMessages(b, id); break;
     case 'import-hide': localStorage.setItem(IMPORT_FLAG, 'hidden'); renderImportBanner(); break;
+    case 'lw-step': lwKeep(); state.lw.step = b.dataset.step; draw(); break;
+    case 'lw-cat': lwKeep(); state.lw.cat = +b.dataset.i; draw(); break;
+    case 'lw-add': lwAdd(b); break;
+    case 'lw-skip': lwKeep(); lwNextCat(); break;
+    case 'lw-back': lwKeep(); state.lw.cat = Math.max(0, state.lw.cat - 1); draw(); break;
+    case 'lw-contacts': lwContacts(); break;
+    case 'lw-save20': lwSave20(b); break;
+    case 'lw-share': lwShare(b, b.dataset.on === '1'); break;
   }
 }
 
 function onChange(e) {
   if (e.target.id === 'k-stage') { state.filter.stage = e.target.value; draw(); }
+  if (e.target.dataset.pick20) { lwPick(e.target); return; }
+  if (e.target.id === 'lw-bulk-cat') { lwKeep(); return; }
   if (e.target.dataset.task) toggleTask(e.target.dataset.task, e.target.checked);
 }
 
 function onInput(e) {
+  if (e.target.id === 'lw-names') { lwPreview(); return; }
   if (e.target.id !== 'k-q') return;
   state.filter.q = e.target.value;
   // Arama kutusunu yeniden çizmeden yalnızca listeyi güncelle (odak kaybolmasın)
@@ -623,4 +638,222 @@ async function runImport(btn) {
   renderImportBanner();
   draw();
   toast(`${done} aday içe aktarıldı.`);
+}
+
+// ====================================================================
+// Liste çalışması: hafıza turu → toplu ekleme → İlk 20 → sponsorla paylaş (isteğe bağlı)
+const LW_STEPS = [
+  { id: 'tur', label: 'Hafıza turu', icon: 'ti-bulb' },
+  { id: 'toplu', label: 'Toplu ekle', icon: 'ti-clipboard-list' },
+  { id: 'ilk20', label: 'İlk 20', icon: 'ti-star' },
+  { id: 'paylas', label: 'Sponsorla paylaş', icon: 'ti-share' }
+];
+const canPickContacts = () => 'contacts' in navigator && 'select' in (navigator.contacts || {});
+const catCount = id => state.prospects.filter(p => (p.extra?.liste || '') === id).length;
+
+function viewListWork() {
+  const lw = state.lw, total = state.prospects.length, goal = nextGoal(total);
+  const pct = goal ? Math.round((total / goal) * 100) : 100;
+  return `<section class="card lw-head">
+      <div class="lw-count"><strong>${total}</strong><span>kişi listende</span></div>
+      <div class="lw-goal">
+        <div class="meter lg"><span style="width:${pct}%" class="${goal ? '' : 'done'}"></span></div>
+        <p class="small muted">${goal ? `Sıradaki hedef <b>${goal}</b> kişi (${goal - total} kaldı). Basamaklar: ${LIST_GOALS.join(' → ')}.` : '100 kişiyi geçtin; şimdi İlk 20 ile temasa başla.'}
+          Kimin ilgileneceğine sen karar verme; sadece yaz.</p>
+      </div>
+    </section>
+    <div class="seg lw-steps" role="tablist" aria-label="Liste çalışması adımları">${LW_STEPS.map((x, i) =>
+      `<button role="tab" data-act="lw-step" data-step="${x.id}" aria-selected="${lw.step === x.id}"><i class="ti ${x.icon}" aria-hidden="true"></i> ${i + 1}. ${x.label}</button>`).join('')}</div>
+    ${{ tur: lwTour, toplu: lwBulk, ilk20: lw20, paylas: lwShareView }[lw.step]()}`;
+}
+
+function lwTour() {
+  const lw = state.lw, c = LIST_CATEGORIES[lw.cat], last = lw.cat === LIST_CATEGORIES.length - 1;
+  return `<section class="card lw-cat">
+    <header class="lw-cat-head"><i class="ti ${c.icon}" aria-hidden="true"></i>
+      <div><h2>${esc(c.label)}</h2><p class="small muted">Kategori ${lw.cat + 1}/${LIST_CATEGORIES.length} · bu kategoride ${catCount(c.id)} kişi</p></div></header>
+    <p class="small">Şunları düşün:</p>
+    <ul class="lw-prompts">${c.prompts.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    <div class="field"><label for="lw-names">Aklına gelenler: her satıra bir kişi, istersen yanına telefonu</label>
+      <textarea id="lw-names" rows="6" placeholder="Ayşe Yılmaz&#10;Mehmet Demir, 0532 123 45 67">${esc(lw.draft[c.id] || '')}</textarea>
+      <p class="small muted" id="lw-preview" aria-live="polite"></p></div>
+    <div class="quick lw-actions">
+      ${canPickContacts() ? '<button type="button" class="btn btn-ghost" data-act="lw-contacts"><i class="ti ti-address-book" aria-hidden="true"></i> Rehberden seç</button>' : ''}
+      ${lw.cat > 0 ? '<button type="button" class="btn btn-ghost" data-act="lw-back">Geri</button>' : ''}
+      <button type="button" class="btn btn-ghost" data-act="lw-skip">${last ? 'Turu bitir' : 'Atla'}</button>
+      <button type="button" class="btn btn-gold" data-act="lw-add" data-cat="${c.id}"><i class="ti ti-plus" aria-hidden="true"></i> ${last ? 'Ekle ve bitir' : 'Ekle ve devam et'}</button>
+    </div>
+    <p class="error" id="lw-error" role="alert"></p>
+  </section>
+  <nav class="chips lw-cats" aria-label="Kategoriler">${LIST_CATEGORIES.map((x, i) =>
+    `<button type="button" class="chip" data-act="lw-cat" data-i="${i}" aria-pressed="${i === lw.cat}">${esc(x.label)} <span class="small">${catCount(x.id) || ''}</span></button>`).join('')}</nav>`;
+}
+
+function lwBulk() {
+  const lw = state.lw;
+  return `<section class="card">
+    <h2><i class="ti ti-clipboard-list" aria-hidden="true"></i> Toplu ekle</h2>
+    <p class="small muted">Not defterindeki, Excel'deki ya da WhatsApp'taki listeni yapıştır. Her satır bir kişi; telefon varsa aynı satıra yaz. Listende olanlar tekrar eklenmez.</p>
+    <div class="field"><label for="lw-names">Kişiler</label>
+      <textarea id="lw-names" rows="10" placeholder="Ayşe Yılmaz&#10;Mehmet Demir, 0532 123 45 67&#10;Ali Kaya - 0555 123 45 67">${esc(lw.draft._bulk || '')}</textarea>
+      <p class="small muted" id="lw-preview" aria-live="polite"></p></div>
+    <div class="field"><label for="lw-bulk-cat">Kategori (isteğe bağlı)</label>
+      <select id="lw-bulk-cat"><option value="">Kategorisiz</option>${LIST_CATEGORIES.map(c => `<option value="${c.id}" ${lw.draft._bulkCat === c.id ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select></div>
+    <div class="quick">
+      ${canPickContacts() ? '<button type="button" class="btn btn-ghost" data-act="lw-contacts"><i class="ti ti-address-book" aria-hidden="true"></i> Rehberden seç</button>' : ''}
+      <button type="button" class="btn btn-gold" data-act="lw-add" data-cat=""><i class="ti ti-plus" aria-hidden="true"></i> Listeye ekle</button></div>
+    <p class="error" id="lw-error" role="alert"></p>
+  </section>`;
+}
+
+// İlk 20: en çok güvendiğin, en kolay ulaşacağın kişiler. Seçim kaydedilene kadar ekranda tutulur.
+function lw20() {
+  const lw = state.lw;
+  const pool = state.prospects.filter(p => ACTIVE_STAGES.includes(p.stage));
+  if (!lw.pick) lw.pick = new Set(pool.filter(p => (p.tags || []).includes('ilk20')).map(p => p.id));
+  const order = { sicak: 0, ilik: 1, soguk: 2 };
+  const list = [...pool].sort((a, b) => Number(lw.pick.has(b.id)) - Number(lw.pick.has(a.id)) || (order[a.temperature] ?? 1) - (order[b.temperature] ?? 1));
+  const n = lw.pick.size;
+  if (!pool.length) return `<div class="card empty"><i class="ti ti-star" aria-hidden="true"></i><h2>Önce listeni oluştur</h2>
+    <p class="muted">Hafıza turuyla en az 20 kişi ekle, sonra buradan ilk temas kuracağın 20 kişiyi seç.</p>
+    <button class="btn btn-gold" data-act="lw-step" data-step="tur">Hafıza turuna başla</button></div>`;
+  return `<section class="card">
+    <h2><i class="ti ti-star" aria-hidden="true"></i> İlk 20</h2>
+    <p class="small muted">En çok güvendiğin ve en kolay ulaşacağın kişileri seç. Kaydedince günde 5 kişi olacak şekilde <b>Bugün</b> listene dağıtılır; her temas birebir ve kişisel olur.</p>
+    <p class="lw-counter"><b id="lw-n">${n}</b>/20 seçildi</p>
+    <ul class="lw-pick">${list.map(p => {
+      const t = TEMPS[p.temperature] || TEMPS.ilik, on = lw.pick.has(p.id);
+      return `<li><label><input type="checkbox" data-pick20="${p.id}" ${on ? 'checked' : ''} ${!on && n >= 20 ? 'disabled' : ''}>
+        <span class="p-name">${esc(p.full_name)}</span>
+        <span class="badge ${t.cls}">${t.label}</span>${p.extra?.liste ? `<span class="small muted">${esc(categoryLabel(p.extra.liste))}</span>` : ''}</label></li>`;
+    }).join('')}</ul>
+    <div class="quick"><button type="button" class="btn btn-gold" data-act="lw-save20"><i class="ti ti-check" aria-hidden="true"></i> İlk 20'yi kaydet</button></div>
+  </section>`;
+}
+
+function lwShareView() {
+  const lw = state.lw;
+  if (lw.share === undefined) { lwLoadShare(); return '<div class="card"><p class="muted">Yükleniyor…</p></div>'; }
+  const owner = ctx.membership?.role === 'owner' && !ctx.membership?.sponsor_user_id;
+  const on = !!lw.share?.enabled;
+  return `<section class="card">
+    <h2><i class="ti ti-share" aria-hidden="true"></i> Sponsorla paylaş</h2>
+    <p>Liste çalışmasını sponsorunla birlikte yapmak istersen listeni ona açabilirsin. Sponsorun ve <b>${esc(ctx.org.name)}</b> liderleri yalnızca şunları görür:</p>
+    <ul class="lw-prompts"><li>İsim, sıcaklık ve aşama</li><li>Kategori ve "İlk 20" işareti</li></ul>
+    <p class="small muted">Telefon numaraları, notlar, görüşme kayıtları ve etiketlerin <b>paylaşılmaz</b>. İstediğin an kapatabilirsin.</p>
+    ${owner ? '<p class="small muted">Bu ekibin sahibisin; paylaşım, ekibe sonradan katılan üyelerin sponsorlarıyla çalışması içindir.</p>' : ''}
+    <div class="check-box ${on ? 'ok' : ''}"><i class="ti ti-${on ? 'eye' : 'eye-off'}" aria-hidden="true"></i> ${on ? 'Listen şu an sponsorunla paylaşılıyor.' : 'Listen şu an sadece sende.'}</div>
+    <div class="quick"><button type="button" class="btn ${on ? 'btn-ghost' : 'btn-gold'}" data-act="lw-share" data-on="${on ? '0' : '1'}">${on ? 'Paylaşımı kapat' : 'Listemi sponsorumla paylaş'}</button></div>
+  </section>`;
+}
+
+function lwKeep() {
+  const ta = el.querySelector('#lw-names');
+  if (!ta) return;
+  const lw = state.lw;
+  if (lw.step === 'tur') lw.draft[LIST_CATEGORIES[lw.cat].id] = ta.value;
+  else { lw.draft._bulk = ta.value; lw.draft._bulkCat = el.querySelector('#lw-bulk-cat')?.value || ''; }
+}
+function lwNextCat() {
+  const lw = state.lw;
+  if (lw.cat < LIST_CATEGORIES.length - 1) lw.cat++;
+  else { lw.step = 'ilk20'; lw.pick = null; toast('Hafıza turu bitti. Şimdi ilk temas kuracağın 20 kişiyi seç.'); }
+  draw();
+}
+function lwPreview() {
+  const ta = el.querySelector('#lw-names'), out = el.querySelector('#lw-preview');
+  if (!ta || !out) return;
+  const rows = parseBulk(ta.value);
+  if (!rows.length) { out.textContent = ''; return; }
+  const { fresh, dupes } = splitNew(rows, state.prospects);
+  out.textContent = `${fresh.length} kişi eklenecek${dupes.length ? ` · ${dupes.length} kişi zaten listende ya da tekrar` : ''}`;
+}
+
+async function lwContacts() {
+  try {
+    const picked = await navigator.contacts.select(['name', 'tel'], { multiple: true });
+    const text = contactsToText(picked);
+    if (!text) return;
+    const ta = el.querySelector('#lw-names');
+    ta.value = [ta.value.trim(), text].filter(Boolean).join('\n');
+    lwKeep(); lwPreview();
+    toast(`${picked.length} kişi seçildi; kontrol edip "Ekle"ye dokun.`);
+  } catch { /* kullanıcı vazgeçti */ }
+}
+
+async function lwAdd(btn) {
+  const ta = el.querySelector('#lw-names'), err = el.querySelector('#lw-error');
+  const lw = state.lw, inTour = lw.step === 'tur';
+  const cat = inTour ? btn.dataset.cat : (el.querySelector('#lw-bulk-cat')?.value || '');
+  const { fresh, dupes } = splitNew(parseBulk(ta.value), state.prospects);
+  if (!fresh.length) {
+    if (inTour && !ta.value.trim()) { lwKeep(); lwNextCat(); return; }
+    err.textContent = dupes.length ? 'Yazdığın kişilerin hepsi zaten listende.' : 'Her satıra bir isim yaz.';
+    return;
+  }
+  btn.disabled = true;
+  const rows = fresh.map(r => ({ org_id: ctx.org.id, full_name: r.full_name, phone: r.phone, source: 'Sıcak liste',
+    stage: 'liste', temperature: 'ilik', ...(cat ? { extra: { liste: cat } } : {}) }));
+  const { data, error } = await supabase.from('prospects').insert(rows).select();
+  btn.disabled = false;
+  if (error) { err.textContent = trError(error); return; }
+  state.prospects = [...data, ...state.prospects];
+  if (inTour) delete lw.draft[cat]; else { lw.draft._bulk = ''; }
+  toast(`${data.length} kişi listene eklendi${dupes.length ? ` (${dupes.length} tekrar atlandı)` : ''}. Toplam ${state.prospects.length}.`);
+  lwAcademy();
+  if (inTour) lwNextCat(); else draw();
+}
+
+// Akademi "İlk 14 gün": 20 ve 50 kişiye ulaşınca ilgili adımlar kendiliğinden işaretlenir
+async function lwAcademy() {
+  const n = state.prospects.length, ids = [n >= 20 && 'g04', n >= 50 && 'g07'].filter(Boolean);
+  if (ids.length) await supabase.from('academy_progress').upsert(ids.map(item_id => ({ user_id: ctx.user.id, item_id, kind: 'gorev' })), { onConflict: 'user_id,item_id', ignoreDuplicates: true });
+}
+
+function lwPick(box) {
+  const pick = state.lw.pick, id = box.dataset.pick20;
+  if (box.checked) { if (pick.size >= 20) { box.checked = false; return; } pick.add(id); } else pick.delete(id);
+  el.querySelector('#lw-n').textContent = pick.size;
+  el.querySelectorAll('[data-pick20]').forEach(x => { if (!x.checked) x.disabled = pick.size >= 20; });
+}
+
+async function lwSave20(btn) {
+  const pick = state.lw.pick;
+  const changes = [];
+  const newly = [];
+  for (const p of state.prospects) {
+    const has = (p.tags || []).includes('ilk20'), want = pick.has(p.id);
+    if (has === want) continue;
+    const tags = want ? [...(p.tags || []), 'ilk20'] : (p.tags || []).filter(t => t !== 'ilk20');
+    changes.push({ id: p.id, tags });
+    if (want && !p.next_follow_up_at) newly.push(p.id);
+  }
+  if (!changes.length) { toast('Değişiklik yok.'); return; }
+  btn.disabled = true;
+  const when = spreadFollowUps(newly);
+  const results = await Promise.all(changes.map(c =>
+    supabase.from('prospects').update({ tags: c.tags, ...(when[c.id] ? { next_follow_up_at: when[c.id] } : {}) }).eq('id', c.id).select().single()));
+  btn.disabled = false;
+  const failed = results.filter(r => r.error);
+  results.filter(r => r.data).forEach(r => { state.prospects = state.prospects.map(p => (p.id === r.data.id ? r.data : p)); });
+  if (failed.length) { toast(trError(failed[0].error)); return; }
+  const days = Math.ceil(newly.length / 5);
+  toast(newly.length ? `İlk 20 kaydedildi. ${newly.length} kişi önümüzdeki ${days} güne dağıtıldı; Bugün sekmesinde göreceksin.` : 'İlk 20 güncellendi.');
+  draw();
+}
+
+async function lwLoadShare() {
+  const { data } = await supabase.from('list_shares').select('*').eq('org_id', ctx.org.id).maybeSingle();
+  state.lw.share = data || null;
+  if (state.tab === 'liste' && state.lw.step === 'paylas') draw();
+}
+async function lwShare(btn, on) {
+  btn.disabled = true;
+  const { data, error } = await supabase.from('list_shares')
+    .upsert({ user_id: ctx.user.id, org_id: ctx.org.id, enabled: on, updated_at: new Date().toISOString() }).select().single();
+  btn.disabled = false;
+  if (error) { toast(trError(error)); return; }
+  state.lw.share = data;
+  toast(on ? 'Listen sponsorunla paylaşıldı (telefon ve notlar hariç).' : 'Paylaşım kapatıldı; listen artık sadece sende.');
+  draw();
 }

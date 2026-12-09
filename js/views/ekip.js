@@ -2,7 +2,8 @@
 import { waAttrs } from '../wa.js';
 import { supabase, isLead, fetchAll, memberOrgIds, orgNameOf } from '../supabase.js';
 import { esc, toast, trError } from '../ui.js';
-import { relativeDay } from '../kazanim/model.js';
+import { relativeDay, stageLabel } from '../kazanim/model.js';
+import { categoryLabel } from '../kazanim/liste.js';
 import { buildTree } from '../ekip/tree.js';
 import { pickerHTML, bindPicker } from '../ui/picker.js';
 import { mountBinary } from './binary.js';
@@ -49,8 +50,9 @@ export async function renderEkip(target, context) {
 
 async function load() {
   const from = new Date(Date.now() - 14 * 864e5).toISOString();
-  const [team, appts, prospects, invites] = await Promise.all([
+  const [team, shared, appts, prospects, invites] = await Promise.all([
     supabase.rpc('team_overview', { p_org: ctx.org.id }),
+    supabase.rpc('shared_lists', { p_org: ctx.org.id }),
     supabase.from('appointments').select('*').gte('starts_at', from).order('starts_at').limit(300),
     fetchAll(() => supabase.from('prospects').select('id, full_name, phone, instagram').is('deleted_at', null).order('full_name')),
     s.lead ? supabase.from('invitations').select('*').eq('org_id', ctx.org.id).order('created_at', { ascending: false }).limit(50)
@@ -58,6 +60,8 @@ async function load() {
   ]);
   for (const r of [team, appts, prospects, invites]) if (r.error) throw r.error;
   s.team = team.data;
+  // Liste çalışmasını benimle paylaşan üyeler (yalnızca sponsoru ve ekip liderleri görür)
+  s.shared = new Map((shared.data || []).map(x => [x.user_id, x]));
   // Kendi randevularım + üyesi olduğum tüm ekiplerin (sponsorumun ekibi dahil) ortak etkinlikleri
   const orgs = memberOrgIds(ctx);
   s.appts = appts.data.filter(a => a.owner_id === ctx.user.id || (a.is_team_event && orgs.includes(a.org_id)));
@@ -117,6 +121,8 @@ function viewTeam() {
             <div><dt>7 gün sunum</dt><dd>${m.presentations_7d}</dd></div><div><dt>Açık aday</dt><dd>${m.active_prospects}</dd></div>
             <div><dt>Akademi</dt><dd>${m.academy_done}</dd></div><div><dt>Son temas</dt><dd>${m.last_activity_at ? esc(relativeDay(m.last_activity_at)) : '—'}</dd></div>
           </dl>` : `<p class="small">Akademi: ${m.academy_done} adım · ${m.points_30d} puan</p>`}
+          ${s.shared?.has(m.user_id) ? `<button class="btn btn-ghost sm lw-open" data-act="shared-list" data-id="${m.user_id}">
+            <i class="ti ti-list-check" aria-hidden="true"></i> Liste çalışması · ${s.shared.get(m.user_id).people} kişi${s.shared.get(m.user_id).first20 ? ` · İlk 20: ${s.shared.get(m.user_id).first20}` : ''}</button>` : ''}
           ${owner && !me && m.role !== 'owner' ? `<footer class="member-actions">
             <select data-role="${m.user_id}" aria-label="${esc(m.full_name)} rolü">
               <option value="member" ${m.role === 'member' ? 'selected' : ''}>Üye</option>
@@ -290,6 +296,7 @@ function onClick(e) {
   const id = b.dataset.id;
   switch (b.dataset.act) {
     case 'new-appt': apptDialog(false); break;
+    case 'shared-list': sharedListDialog(id); break;
     case 'new-event': apptDialog(true); break;
     case 'close': el.querySelector('#e-dialog').close(); break;
     case 'del-appt': confirmThen(b, () => supabase.from('appointments').delete().eq('id', id), () => { s.appts = s.appts.filter(a => a.id !== id); }); break;
@@ -392,4 +399,30 @@ async function createInvite(form) {
   draw();
   try { await navigator.clipboard.writeText(inviteUrl(data.code)); toast('Davet linki oluşturuldu ve kopyalandı.'); }
   catch { toast('Davet linki oluşturuldu.'); }
+}
+
+// Üyenin paylaştığı liste çalışması: isim, sıcaklık, aşama, kategori (telefon ve not yok)
+async function sharedListDialog(userId) {
+  const d = el.querySelector('#e-dialog');
+  const m = s.team.find(x => x.user_id === userId);
+  d.innerHTML = '<div class="sheet-body"><p class="muted">Yükleniyor…</p></div>';
+  d.showModal();
+  const { data, error } = await supabase.rpc('shared_list', { p_user: userId, p_org: ctx.org.id });
+  if (error) { d.innerHTML = `<div class="sheet-body"><p class="error">${esc(trError(error))}</p><button class="btn btn-ghost" data-act="close">Kapat</button></div>`; return; }
+  const rows = data || [];
+  const groups = new Map();
+  for (const r of rows) { const k = r.category || ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+  const TEMP = { sicak: ['Sıcak', 'hot'], ilik: ['Ilık', 'warm'], soguk: ['Soğuk', 'cold'] };
+  const first20 = rows.filter(r => r.first20).length;
+  d.innerHTML = `<div class="sheet-body">
+    <header class="sheet-head"><h2 id="e-dialog-title">${esc(m?.full_name || 'Üye')}: liste çalışması</h2>
+      <button class="icon-btn" data-act="close" aria-label="Kapat"><i class="ti ti-x" aria-hidden="true"></i></button></header>
+    <p class="small muted">${rows.length} kişi · İlk 20: ${first20}. Telefon numaraları ve notlar paylaşılmaz. Birlikte bakarken "Kimi unuttun?" diye sor; kimin ilgileneceğine karar verme.</p>
+    ${rows.length ? [...groups].map(([cat, list]) => `<section class="lw-group"><h3 class="small">${esc(categoryLabel(cat))} · ${list.length}</h3>
+      <ul class="lw-shared">${list.map(r => {
+        const [tl, tc] = TEMP[r.temperature] || TEMP.ilik;
+        return `<li>${r.first20 ? '<i class="ti ti-star-filled lw-star" aria-label="İlk 20"></i>' : ''}<span>${esc(r.full_name)}</span>
+          <span class="badge ${tc}">${tl}</span><span class="small muted">${esc(stageLabel(r.stage))}</span></li>`;
+      }).join('')}</ul></section>`).join('') : '<p class="muted">Listede henüz kimse yok.</p>'}
+    <div class="quick"><button class="btn btn-ghost" data-act="close">Kapat</button></div></div>`;
 }
