@@ -1,4 +1,4 @@
-// Binary ağaç (sol/sağ kol) için saf mantık: bonus dilimi, kol sayıları, yerleştirme, AI bağlamı.
+// Binary ağaç (sol/sağ kol; her kolda birden çok kişi olabilir) için saf mantık: bonus dilimi, kol sayıları, yerleştirme, AI bağlamı.
 export const TIERS = [
   { qv: 100, p: 11 }, { qv: 300, p: 13 }, { qv: 500, p: 15 }, { qv: 700, p: 17 }, { qv: 1000, p: 19 }
 ];
@@ -25,11 +25,28 @@ export function estBonus(node) {
 
 export const rootOf = nodes => nodes.find(x => !x.parent_id) || null;
 
-// Aktiflik gün sayacı: bitişe kaç gün kaldı (geçtiyse eksi), tarih yoksa null
-const dayStart = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
-export function activeDays(node, today = new Date()) {
-  if (!node?.active_until) return null;
-  return Math.round((dayStart(node.active_until + 'T00:00:00') - dayStart(today)) / 864e5);
+// Aktiflik sayacı. Bitiş saatli tutulur (One More sayacı gün:saat:dk:sn işler);
+// eski kayıtlarda yalnız tarih varsa o günün sonu (23:59) sayılır.
+export function untilDate(v) {
+  if (!v) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return new Date(v + 'T23:59:00');
+  const d = new Date(v); return isNaN(d) ? null : d;
+}
+// Bitişe kalan tam gün (geçtiyse eksi), yoksa null
+export function activeDays(node, now = new Date()) {
+  const u = untilDate(node?.active_until);
+  return u ? Math.floor((u - now) / 864e5) : null;
+}
+// Geri sayım: { d, h, m, s, text: "19:09:47:06" }; bittiyse ya da yoksa null
+export function countdown(node, now = new Date()) {
+  const u = untilDate(node?.active_until);
+  if (!u || u <= now) return null;
+  let t = Math.floor((u - now) / 1000);
+  const d = Math.floor(t / 86400); t %= 86400;
+  const h = Math.floor(t / 3600); t %= 3600;
+  const m = Math.floor(t / 60), s = t % 60;
+  const p = v => String(v).padStart(2, '0');
+  return { d, h, m, s, text: `${p(d)}:${p(h)}:${p(m)}:${p(s)}` };
 }
 // ok: 8+ gün · soon: 0-7 gün · off: bitti
 export function activeState(days) {
@@ -42,16 +59,20 @@ export function activeLabel(days) {
   if (days === 0) return 'Aktiflik bugün bitiyor';
   return `Aktifliğe ${days} gün`;
 }
-// Yenileme: bugünden itibaren süre kadar (bitiş ileri bir tarihteyse onun üstüne eklenmez; sipariş günü esas alınır)
-export function renewedUntil(period = 30, today = new Date()) {
-  const d = dayStart(today); d.setDate(d.getDate() + Number(period || 30));
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+// Halka rengi (One More gibi): yeşil aktif, kırmızı aktif değil
+export const isActive = (node, now = new Date()) =>
+  node.status === 'aktif' && activeState(activeDays(node, now)) !== 'off';
+// Yenileme: şu andan itibaren süre kadar (sipariş anı esas)
+export function renewedUntil(period = 30, now = new Date()) {
+  return new Date(now.getTime() + Number(period || 30) * 864e5).toISOString();
 }
 // Önümüzdeki `within` gün içinde aktifliği bitecekler (bitmişler hariç), en yakın önce
-export function expiringSoon(nodes, within = 7, today = new Date()) {
-  return nodes.map(x => ({ x, d: activeDays(x, today) })).filter(o => o.d != null && o.d >= 0 && o.d <= within)
+export function expiringSoon(nodes, within = 7, now = new Date()) {
+  return nodes.map(x => ({ x, d: activeDays(x, now) })).filter(o => o.d != null && o.d >= 0 && o.d <= within)
     .sort((a, b) => a.d - b.d).map(o => o.x);
 }
+// Bir kolda birden fazla kişi olabilir (One More ofis ağacı gibi)
+export const legMembers = (nodes, id, side) => nodes.filter(x => x.parent_id === id && x.side === side);
 export const childOf = (nodes, id, side) => nodes.find(x => x.parent_id === id && x.side === side) || null;
 export const childrenOf = (nodes, id) => nodes.filter(x => x.parent_id === id);
 
@@ -64,8 +85,7 @@ export function descendants(nodes, id) {
   return out;
 }
 export function legCount(nodes, id, side) {
-  const c = childOf(nodes, id, side);
-  return c ? 1 + descendants(nodes, c.id).length : 0;
+  return legMembers(nodes, id, side).reduce((t, c) => t + 1 + descendants(nodes, c.id).length, 0);
 }
 export function pathTo(nodes, id) {
   const p = [], seen = new Set();
@@ -73,10 +93,6 @@ export function pathTo(nodes, id) {
   while (cur && !seen.has(cur.id)) { seen.add(cur.id); p.unshift(cur.id); cur = nodes.find(x => x.id === cur.parent_id); }
   return p;
 }
-
-// Kol boş mu? (düzenlenen kişinin kendi yeri sayılmaz)
-export const slotFree = (nodes, parentId, side, exceptId = null) =>
-  !nodes.some(x => x.parent_id === parentId && x.side === side && x.id !== exceptId);
 
 // Kişi kendi altına taşınamaz
 export const wouldCycle = (nodes, id, parentId) =>
@@ -88,13 +104,16 @@ export function unplaced(team, nodes) {
   return team.filter(m => !placed.has(m.user_id));
 }
 
-// Yeni üye için öneri: sponsorunun düğümü (yoksa kök), ilk boş kol
+// Kol önerisi: boş kol, ikisi de doluysa daha az kişili kol
+export const suggestSide = (nodes, parentId) =>
+  legCount(nodes, parentId, 'R') < legCount(nodes, parentId, 'L') ? 'R' : 'L';
+
+// Yeni üye için öneri: sponsorunun düğümü (yoksa kök) ve önerilen kol
 export function suggestSlot(nodes, member) {
   const root = rootOf(nodes);
   const parent = nodes.find(x => x.member_user_id && x.member_user_id === member.sponsor_user_id) || root;
   if (!parent) return { parentId: null, side: null };
-  const side = ['L', 'R'].find(s => slotFree(nodes, parent.id, s)) || 'L';
-  return { parentId: parent.id, side };
+  return { parentId: parent.id, side: suggestSide(nodes, parent.id) };
 }
 
 // AI'ya gönderilecek bağlam: ad, kariyer, QV/CV, notlar. Telefon gönderilmez.

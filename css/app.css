@@ -1074,3 +1074,20 @@ dialog.bt-sheet { overflow-x: hidden; }
   .bt-ac-soon { background: #3A2E12; color: #F2C66B; }
   .bt-ac-off { background: #3D1C1A; color: #F0938A; }
 }
+
+/* Binary: One More ofis düzeni — kol işaretleri, yeşil/kırmızı halka, aktiflik geri sayımı */
+.bt-av.on { border-color: #3FA34D; }
+.bt-av.off { border-color: #C0392B; }
+.bt-leg { margin-top: 22px; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; align-content: center;
+  background: var(--navy-900, #0B1E3F); color: var(--gold-500); box-shadow: 0 2px 6px rgba(11, 30, 63, .25); }
+.bt-leg i { font-size: 1.2rem; line-height: 1; }
+.bt-leg small { font-size: .58rem; letter-spacing: .04em; color: #fff; }
+.bt-tree .bt-slot { width: 64px; height: 56px; }
+.bt-timer { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-bottom: 12px; padding: 10px 14px;
+  border-radius: 14px; background: var(--navy-900, #0B1E3F); color: #fff; }
+.bt-timer > i { color: var(--gold-500); font-size: 1.3rem; }
+.bt-timer b { font-variant-numeric: tabular-nums; font-size: 1.35rem; color: var(--gold-500); letter-spacing: .03em; }
+.bt-timer small { flex: 1 1 140px; opacity: .75; }
+.bt-timer .btn { color: #fff; border-color: rgba(255, 255, 255, .35); }
+.bt-timer.bt-ac-soon b { color: #F5B041; }
+.bt-timer.bt-ac-off b { color: #FF7A6B; }

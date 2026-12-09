@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { tierOf, nextTier, estBonus, rootOf, childOf, legCount, pathTo, slotFree, wouldCycle, unplaced, suggestSlot, aiContext } from '../js/ekip/binary.js';
+import { tierOf, nextTier, estBonus, rootOf, childOf, legCount, pathTo, legMembers, suggestSide, wouldCycle, unplaced, suggestSlot, aiContext } from '../js/ekip/binary.js';
 
 // Bonus dilimleri
 assert.equal(tierOf(null), null);
@@ -29,9 +29,11 @@ assert.equal(childOf(N, 'z', 'R').id, 'n');
 assert.equal(legCount(N, 'h', 'L'), 2);
 assert.equal(legCount(N, 'h', 'R'), 4);
 assert.deepEqual(pathTo(N, 'y'), ['h', 'z', 'n', 'y']);
-assert.equal(slotFree(N, 'z', 'L'), true);
-assert.equal(slotFree(N, 'z', 'R'), false);
-assert.equal(slotFree(N, 'z', 'R', 'n'), true, 'kişinin kendi yeri boş sayılır');
+// Bir kolda birden çok kişi
+{ const M = [...N, { id: 'n2', parent_id: 'z', side: 'R', full_name: 'İkinci Sağ' }];
+  assert.equal(legMembers(M, 'z', 'R').length, 2);
+  assert.equal(legCount(M, 'z', 'R'), legCount(N, 'z', 'R') + 1);
+  assert.equal(suggestSide(M, 'z'), 'L', 'boş kol önerilir'); }
 assert.equal(wouldCycle(N, 'z', 'y'), true, 'kendi alt ekibine taşınamaz');
 assert.equal(wouldCycle(N, 'z', 'h'), false);
 
@@ -60,7 +62,14 @@ console.log('binary ağaç testleri geçti');
   assert.equal(activeDays({}, t), null);
   assert.equal(activeState(8), 'ok'); assert.equal(activeState(7), 'soon'); assert.equal(activeState(-1), 'off');
   assert.equal(activeLabel(0), 'Aktiflik bugün bitiyor'); assert.equal(activeLabel(-2), 'Aktiflik 2 gün önce bitti');
-  assert.equal(renewedUntil(30, t), '2027-01-08');
+  assert.equal(new Date(renewedUntil(30, t)).getTime(), t.getTime() + 30 * 864e5);
+  const { countdown, isActive } = await import('../js/ekip/binary.js');
+  const now = new Date('2026-12-09T17:07:00');
+  assert.equal(countdown({ active_until: new Date(now.getTime() + ((19 * 24 + 9) * 3600 + 47 * 60 + 6) * 1000).toISOString() }, now).text, '19:09:47:06');
+  assert.equal(countdown({ active_until: '2026-12-01' }, now), null, 'biten sayaç yok');
+  assert.equal(isActive({ status: 'aktif', active_until: '2026-12-01' }, now), false);
+  assert.equal(isActive({ status: 'aktif' }, now), true);
+  assert.equal(isActive({ status: 'pasif' }, now), false);
   const soon = expiringSoon([{ id: 'a', active_until: '2026-12-15' }, { id: 'b', active_until: '2026-12-10' }, { id: 'c', active_until: '2026-12-01' }, { id: 'd', active_until: '2027-02-01' }], 7, t);
   assert.deepEqual(soon.map(x => x.id), ['b', 'a']);
   console.log('aktiflik ok');
