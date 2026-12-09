@@ -1060,3 +1060,17 @@ dialog.bt-sheet { overflow-x: hidden; }
 .lw-shared li > span:first-of-type { flex: 1; }
 .lw-star { color: var(--gold-500); }
 .lw-group h3 { margin: 12px 0 4px; }
+
+/* ---------- Binary: aktiflik gün sayacı ---------- */
+.bt-act { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 2px 8px; border-radius: 999px; font-size: .72rem; font-weight: 600; }
+.bt-ac-ok { background: #E3F4EA; color: #1E7A46; }
+.bt-ac-soon { background: #FFF2D6; color: #8A5A00; }
+.bt-ac-off { background: #FCE4E2; color: #A3261B; }
+.chip.bt-ac-ok, .chip.bt-ac-soon, .chip.bt-ac-off { border-color: transparent; }
+.bt-active { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 10px; margin: 12px 0; background: var(--surface-2, #F3F4F7); }
+.bt-active > div { display: flex; flex-direction: column; gap: 2px; }
+@media (prefers-color-scheme: dark) {
+  .bt-ac-ok { background: #16382A; color: #7FD8A6; }
+  .bt-ac-soon { background: #3A2E12; color: #F2C66B; }
+  .bt-ac-off { background: #3D1C1A; color: #F0938A; }
+}

@@ -49,3 +49,19 @@ assert.ok(c.includes('Zuleyha Sahin altında sağ kol'));
 assert.ok(c.includes('Hafta sonu sunum yapacak'));
 assert.ok(!c.includes('05550000000'), 'telefon AI\'ya gitmez');
 console.log('binary ağaç testleri geçti');
+
+// Aktiflik gün sayacı
+{
+  const { activeDays, activeState, activeLabel, renewedUntil, expiringSoon } = await import('../js/ekip/binary.js');
+  const t = new Date('2026-12-09T15:00:00');
+  assert.equal(activeDays({ active_until: '2026-12-09' }, t), 0);
+  assert.equal(activeDays({ active_until: '2026-12-16' }, t), 7);
+  assert.equal(activeDays({ active_until: '2026-12-01' }, t), -8);
+  assert.equal(activeDays({}, t), null);
+  assert.equal(activeState(8), 'ok'); assert.equal(activeState(7), 'soon'); assert.equal(activeState(-1), 'off');
+  assert.equal(activeLabel(0), 'Aktiflik bugün bitiyor'); assert.equal(activeLabel(-2), 'Aktiflik 2 gün önce bitti');
+  assert.equal(renewedUntil(30, t), '2027-01-08');
+  const soon = expiringSoon([{ id: 'a', active_until: '2026-12-15' }, { id: 'b', active_until: '2026-12-10' }, { id: 'c', active_until: '2026-12-01' }, { id: 'd', active_until: '2027-02-01' }], 7, t);
+  assert.deepEqual(soon.map(x => x.id), ['b', 'a']);
+  console.log('aktiflik ok');
+}

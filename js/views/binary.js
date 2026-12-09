@@ -4,7 +4,8 @@ import { supabase } from '../supabase.js';
 import { esc, toast, trError } from '../ui.js';
 import { aiChat, aiAvailable } from '../ai/client.js';
 import { TIERS, SIDES, NODE_STATUS, tierOf, nextTier, estBonus, rootOf, childOf, childrenOf, descendants,
-  legCount, pathTo, slotFree, wouldCycle, unplaced, suggestSlot, aiContext } from '../ekip/binary.js';
+  legCount, pathTo, slotFree, wouldCycle, unplaced, suggestSlot, aiContext,
+  activeDays, activeState, activeLabel, renewedUntil, expiringSoon } from '../ekip/binary.js';
 
 const CAREERS = ['Guest', 'Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond'];
 const QUICK = [
@@ -26,14 +27,20 @@ export async function mountBinary(target, context, teamList) {
   el = target; ctx = context; team = teamList || [];
   b = { nodes: [], notes: new Map(), open: new Set(), zoom: 1, cur: null, tab: 'info', busy: false, ai: null };
   el.innerHTML = '<div class="card empty"><p class="muted">Ağaç yükleniyor…</p></div>';
-  const { data, error } = await supabase.from('binary_nodes').select('*')
-    .eq('org_id', ctx.org.id).eq('owner_id', ctx.user.id).order('created_at');
+  const error = await fetchNodes();
   if (error) { el.innerHTML = `<div class="card empty"><p>${esc(trError(error))}</p></div>`; return; }
-  b.nodes = data;
   b.open = new Set(b.nodes.filter(x => childrenOf(b.nodes, x.id).length && pathTo(b.nodes, x.id).length < 4).map(x => x.id));
   el.onclick = onClick; el.onsubmit = onSubmit; el.oninput = onInput;
   draw(true);
 }
+
+async function fetchNodes() {
+  const { data, error } = await supabase.from('binary_nodes').select('*')
+    .eq('org_id', ctx.org.id).eq('owner_id', ctx.user.id).order('created_at');
+  if (!error) b.nodes = data;
+  return error;
+}
+const period = () => rootOf(b.nodes)?.active_period || 30;
 
 // ====================================================================
 // Çizim
@@ -50,7 +57,16 @@ function draw(centerTree = false) {
     <div class="grid grid-stats" style="margin-bottom:14px">
       ${mini('Ağaçta', b.nodes.length, 'kişi')}${mini('Sol kol', legCount(b.nodes, root.id, 'L'), 'kişi')}
       ${mini('Sağ kol', legCount(b.nodes, root.id, 'R'), 'kişi')}${mini('Bekleyen', waiting.length, 'yerleştirilecek üye')}
+      ${mini('Aktiflik', expiringSoon(b.nodes).length, '7 gün içinde bitecek')}${mini('Aktif değil', b.nodes.filter(x => activeState(activeDays(x)) === 'off').length, 'aktifliği bitmiş')}
     </div>
+    ${(() => {
+      const soon = expiringSoon(b.nodes), off = b.nodes.filter(x => activeState(activeDays(x)) === 'off');
+      if (!soon.length && !off.length) return '';
+      return `<section class="card bt-wait"><h2><i class="ti ti-hourglass" aria-hidden="true"></i> Aktiflik takibi</h2>
+        <p class="small muted">Aktifliği yaklaşan ya da biten kişiler. Karta dokun, durumu konuş; sipariş verdiyse "Aktiflik yenilendi" de.</p>
+        <div class="chips">${[...soon, ...off].map(x => { const d = activeDays(x);
+          return `<button class="chip bt-ac-${activeState(d)}" data-bn="open" data-id="${esc(x.id)}">${esc(x.full_name)} · ${d < 0 ? 'bitti' : d === 0 ? 'bugün' : d + ' gün'}</button>`; }).join('')}</div></section>`;
+    })()}
     ${waiting.length ? `<section class="card bt-wait"><h2><i class="ti ti-user-question" aria-hidden="true"></i> Yerleştirilmeyi bekleyenler</h2>
       <p class="small muted">Davetinle uygulamaya katılan bu kişiler henüz ağaçta değil.</p>
       <div class="chips">${waiting.map(m => `<button class="chip" data-bn="place" data-user="${esc(m.user_id)}">
@@ -63,6 +79,7 @@ function draw(centerTree = false) {
       <button class="icon-btn" data-bn="zoom" data-d="-1" aria-label="Uzaklaştır"><i class="ti ti-zoom-out" aria-hidden="true"></i></button>
       <button class="icon-btn" data-bn="zoom" data-d="1" aria-label="Yakınlaştır"><i class="ti ti-zoom-in" aria-hidden="true"></i></button>
       <button class="btn btn-ghost" data-bn="all">${allOpen() ? 'Tümünü kapa' : 'Tümünü aç'}</button>
+      <button class="btn btn-ghost" data-bn="period" title="Aktiflik yenilendiğinde eklenecek gün"><i class="ti ti-hourglass" aria-hidden="true"></i> Aktiflik: ${period()} gün</button>
     </div>
     <div class="bt-wrap" id="bt-wrap"><div class="bt-tree" style="zoom:${b.zoom}"><ul>${nodeHTML(root)}</ul></div></div>
     <p class="small muted" style="margin-top:10px"><i class="ti ti-lock" aria-hidden="true"></i>
@@ -84,7 +101,8 @@ function nodeHTML(x) {
       <span class="bt-nm">${esc(x.full_name)}${x.one_more_id ? ` · ${esc(x.one_more_id)}` : ''}</span>
       <span class="bt-sd">${x.side ? SIDES[x.side].toLocaleUpperCase('tr-TR') : 'LİDER'}</span>
       <span class="bt-kv"><small>TEAM QV</small>${fmt(x.left_qv)} / ${fmt(x.right_qv)}</span>
-      <span class="bt-kv"><small>KARİYER</small>${esc(x.career || 'Guest')}</span></button>
+      <span class="bt-kv"><small>KARİYER</small>${esc(x.career || 'Guest')}</span>
+      ${(() => { const d = activeDays(x); return d == null ? '' : `<span class="bt-act bt-ac-${activeState(d)}" title="${esc(activeLabel(d))}"><i class="ti ti-hourglass" aria-hidden="true"></i>${d < 0 ? 'Bitti' : d === 0 ? 'Bugün' : d + ' gün'}</span>`; })()}</button>
     <button class="bt-tg" data-bn="toggle" data-id="${esc(x.id)}" aria-expanded="${open}"
       aria-label="${esc(x.full_name)} alt ekibini ${open ? 'kapat' : 'aç'}">${open ? '▴' : '▾'} ${kids.length ? descendants(b.nodes, x.id).length : '+'}</button>`;
   if (open) h += '<ul>' + ['L', 'R'].map(s => {
@@ -140,6 +158,10 @@ function infoHTML(x) {
     </div>
     <p class="bt-est">${est ? `Tahmini takım bonusu: zayıf kol ${fmt(est.weak)} CV × %${est.p} = <strong>$${est.usd.toLocaleString('tr-TR')}</strong>`
       : 'Sol/sağ CV ve giriş QV girersen tahmini takım bonusu burada hesaplanır.'}</p>
+    ${(() => { const d = activeDays(x), st = activeState(d);
+      return `<div class="bt-active ${st ? 'bt-ac-' + st : ''}"><div><i class="ti ti-hourglass" aria-hidden="true"></i> <strong>${esc(activeLabel(d))}</strong>
+        ${x.active_until ? `<span class="small">Bitiş: ${esc(new Date(x.active_until + 'T12:00').toLocaleDateString('tr-TR'))}</span>` : '<span class="small">Bitiş tarihini Düzenle\'den gir ya da yenile.</span>'}</div>
+        <button class="btn btn-ghost sm" data-bn="renew" data-id="${esc(x.id)}">Aktiflik yenilendi (+${period()} gün)</button></div>`; })()}
     <dl class="bt-dl"><dt>Sponsor</dt><dd>${sp ? esc(sp.full_name) + ' (' + SIDES[x.side] + ')' : '—'}</dd>
       <dt>Durum</dt><dd>${esc(NODE_STATUS[x.status] || x.status)}</dd>
       <dt>Telefon</dt><dd>${esc(x.phone || '—')}</dd>
@@ -147,7 +169,10 @@ function infoHTML(x) {
       <dt>Uygulamada</dt><dd>${x.member_user_id ? 'Evet, ekip üyesi' : 'Hayır (elle eklendi)'}</dd>
       <dt>Doğrudan alt</dt><dd>${kids.length ? kids.map(k => `<button class="chip" data-bn="open" data-id="${esc(k.id)}">${esc(k.full_name)}</button>`).join(' ') : '—'}</dd></dl>
     <div class="bt-acts"><button class="btn btn-primary" data-bn="edit" data-id="${esc(x.id)}"><i class="ti ti-edit" aria-hidden="true"></i> Düzenle</button>
-      ${['L', 'R'].filter(s => !childOf(b.nodes, x.id, s)).map(s => `<button class="btn btn-ghost" data-bn="add" data-parent="${esc(x.id)}" data-side="${s}">+ ${s === 'L' ? 'Sola' : 'Sağa'} ekle</button>`).join('')}
+      <button class="btn btn-ghost" data-bn="ins" data-mode="ust" data-id="${esc(x.id)}"><i class="ti ti-arrow-bar-to-up" aria-hidden="true"></i> Üstüne ekle</button>
+      ${['L', 'R'].map(s => childOf(b.nodes, x.id, s)
+        ? `<button class="btn btn-ghost" data-bn="ins" data-mode="alt" data-side="${s}" data-id="${esc(x.id)}"><i class="ti ti-arrow-bar-to-down" aria-hidden="true"></i> ${s === 'L' ? 'Sol' : 'Sağ'} kola araya ekle</button>`
+        : `<button class="btn btn-ghost" data-bn="add" data-parent="${esc(x.id)}" data-side="${s}">+ ${s === 'L' ? 'Sola' : 'Sağa'} ekle</button>`).join('')}
       ${kids.length ? '' : `<button class="btn btn-ghost" data-bn="del" data-id="${esc(x.id)}"><i class="ti ti-trash" aria-hidden="true"></i> Sil</button>`}</div>`;
 }
 
@@ -205,18 +230,27 @@ function formView(x, pre = {}) {
   const root = rootOf(b.nodes);
   const v = x || { side: pre.side || 'L', parent_id: pre.parentId ?? root?.id ?? null, career: pre.career || 'Guest', status: 'aktif',
     full_name: pre.name || '', member_user_id: pre.userId || null, joined_on: new Date().toISOString().slice(0, 10) };
+  const ins = !x && pre.insert ? pre.insert : null;
   const isRoot = x ? !x.parent_id : !root;
   const parents = b.nodes.filter(n => !x || !wouldCycle(b.nodes, x.id, n.id));
   const num = (name, label) => `<div class="field"><label for="bt-${name}">${label}</label><input id="bt-${name}" name="${name}" type="number" min="0" inputmode="numeric" value="${esc(v[name] ?? '')}"></div>`;
   const d = dlg();
-  d.innerHTML = `<form data-form="bn-node" data-id="${esc(x?.id || '')}" data-user="${esc(v.member_user_id || '')}" novalidate>
-    ${sheetHead(x ? 'Kişiyi düzenle' : 'Ağaca kişi ekle', x ? x.full_name : 'Sponsor, kol ve rakamlar', false)}
+  const ref = ins && b.nodes.find(n => n.id === ins.ref);
+  const moving = ins && (ins.mode === 'ust' ? ref : childOf(b.nodes, ref.id, ins.side));
+  const insTitle = ins && (ins.mode === 'ust' ? `${ref.full_name} kişisinin üstüne ekle` : `${ref.full_name} › ${SIDES[ins.side]} kola araya ekle`);
+  d.innerHTML = `<form data-form="bn-node" data-id="${esc(x?.id || '')}" data-user="${esc(v.member_user_id || '')}"
+      ${ins ? `data-mode="${ins.mode}" data-ref="${esc(ins.ref)}" data-side="${esc(ins.side || '')}"` : ''} novalidate>
+    ${sheetHead(x ? 'Kişiyi düzenle' : ins ? insTitle : 'Ağaca kişi ekle', x ? x.full_name : ins ? 'Yeni kişi araya girer, mevcut kişi alt ekibiyle birlikte aşağı iner' : 'Sponsor, kol ve rakamlar', false)}
     <div class="sheet-body">
       <div class="field"><label for="bt-name">Ad Soyad *</label><input id="bt-name" name="full_name" maxlength="120" required value="${esc(v.full_name)}"></div>
       <div class="form-2"><div class="field"><label for="bt-oid">One More ID</label><input id="bt-oid" name="one_more_id" maxlength="30" inputmode="numeric" value="${esc(v.one_more_id || '')}"></div>
         <div class="field"><label for="bt-car">Kariyer</label><input id="bt-car" name="career" maxlength="40" list="bt-careers" value="${esc(v.career || 'Guest')}">
           <datalist id="bt-careers">${CAREERS.map(c => `<option value="${c}">`).join('')}</datalist></div></div>
-      ${isRoot ? '' : `<div class="form-2"><div class="field"><label for="bt-par">Kimin altına</label><select id="bt-par" name="parent_id">
+      ${ins ? `<div class="check-box"><p>Yeni kişi ${ins.mode === 'ust' ? `<b>${esc(ref.full_name)}</b> kişisinin yerine${ref.parent_id ? '' : ' (ağacın tepesine)'}` : `<b>${esc(ref.full_name)}</b> kişisinin ${SIDES[ins.side].toLowerCase()} koluna`} geçer.
+          <b>${esc(moving.full_name)}</b> ve alt ekibi (${descendants(b.nodes, moving.id).length} kişi) yeni kişinin altına iner.</p></div>
+        <div class="field"><label for="bt-keep">${esc(moving.full_name)} yeni kişinin hangi kolunda olsun?</label><select id="bt-keep" name="keep_side">
+          ${['L', 'R'].map(s => `<option value="${s}">${SIDES[s]} kol</option>`).join('')}</select></div>` : ''}
+      ${isRoot || ins ? '' : `<div class="form-2"><div class="field"><label for="bt-par">Kimin altına</label><select id="bt-par" name="parent_id">
           ${parents.map(p => `<option value="${esc(p.id)}" ${p.id === v.parent_id ? 'selected' : ''}>${esc(p.full_name)}</option>`).join('')}</select></div>
         <div class="field"><label for="bt-side">Kol</label><select id="bt-side" name="side">
           ${['L', 'R'].map(s => `<option value="${s}" ${s === v.side ? 'selected' : ''}>${SIDES[s]}</option>`).join('')}</select></div></div>`}
@@ -225,6 +259,8 @@ function formView(x, pre = {}) {
       <div class="form-2">${num('left_cv', 'Sol CV')}${num('right_cv', 'Sağ CV')}</div>
       <div class="form-2"><div class="field"><label for="bt-ph">Telefon</label><input id="bt-ph" name="phone" type="tel" maxlength="30" value="${esc(v.phone || '')}"></div>
         <div class="field"><label for="bt-jd">Katılım</label><input id="bt-jd" name="joined_on" type="date" value="${esc(v.joined_on || '')}"></div></div>
+      <div class="field"><label for="bt-au">Aktiflik bitişi</label><input id="bt-au" name="active_until" type="date" value="${esc(v.active_until || '')}">
+        <span class="small muted">Boş bırakabilirsin. Kartta kalan gün sayısı görünür.</span></div>
       <div class="field"><label for="bt-st">Durum</label><select id="bt-st" name="status">
         ${Object.entries(NODE_STATUS).map(([k, l]) => `<option value="${k}" ${k === v.status ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <p class="error" id="bt-err" role="alert"></p>
@@ -245,9 +281,11 @@ async function saveNode(form) {
     career: f('career').value.trim() || 'Guest', status: f('status').value,
     entry_qv: int(f('entry_qv').value), left_qv: int(f('left_qv').value), right_qv: int(f('right_qv').value),
     left_cv: int(f('left_cv').value), right_cv: int(f('right_cv').value),
-    phone: f('phone').value.trim() || null, joined_on: f('joined_on').value || null
+    phone: f('phone').value.trim() || null, joined_on: f('joined_on').value || null,
+    active_until: f('active_until').value || null
   };
   if (!row.full_name) { err.textContent = 'Ad soyad zorunlu.'; return; }
+  if (form.dataset.mode) return insertNode(form, row, err);
   if (f('parent_id')) {
     row.parent_id = f('parent_id').value; row.side = f('side').value;
     if (x && wouldCycle(b.nodes, x.id, row.parent_id)) { err.textContent = 'Bir kişi kendi alt ekibinin altına taşınamaz.'; return; }
@@ -269,6 +307,38 @@ async function saveNode(form) {
   if (res.data.parent_id) pathTo(b.nodes, res.data.parent_id).forEach(i => b.open.add(i));
   draw(); toast(x ? 'Güncellendi.' : 'Ağaca eklendi.');
   showNode(res.data.id, 'info');
+}
+
+// Üstüne / araya ekle: yeni kişi yerleşir, mevcut kişi alt ekibiyle yeni kişinin altına iner (tek işlemde)
+async function insertNode(form, row, err) {
+  const { mode, ref, side } = form.dataset;
+  const keep = form.elements.namedItem('keep_side').value;
+  const { data, error } = await supabase.rpc('binary_insert', { p_mode: mode, p_ref: ref, p_side: side || null, p_keep_side: keep, p_row: row });
+  if (error) { err.textContent = trError(error); return; }
+  const e2 = await fetchNodes();
+  if (e2) { err.textContent = trError(e2); return; }
+  pathTo(b.nodes, data.id).forEach(i => b.open.add(i)); b.open.add(data.id);
+  draw(); toast(`${data.full_name} eklendi; alt ekip bir basamak aşağı indi.`);
+  showNode(data.id, 'info');
+}
+
+async function renew(id) {
+  const until = renewedUntil(period());
+  const { data, error } = await supabase.from('binary_nodes').update({ active_until: until, status: 'aktif' }).eq('id', id).select().single();
+  if (error) { toast(trError(error)); return; }
+  b.nodes = b.nodes.map(n => (n.id === id ? data : n));
+  draw(); paintSheet(); toast(`Aktiflik ${new Date(until + 'T12:00').toLocaleDateString('tr-TR')} tarihine uzatıldı.`);
+}
+
+function periodForm() {
+  const d = dlg();
+  d.innerHTML = `<form data-form="bn-period">${sheetHead('Aktiflik süresi', 'Yenilendiğinde kaç gün eklensin?', false)}
+    <div class="sheet-body"><div class="field"><label for="bt-per">Gün</label>
+      <input id="bt-per" name="days" type="number" min="1" max="365" inputmode="numeric" value="${period()}"></div>
+      <p class="small muted">One More'daki aktiflik kuralına göre ayarla (ör. son siparişten itibaren 30 gün). Kartlardaki sayaç bitiş tarihine göre işler.</p>
+      <p class="error" id="bt-err" role="alert"></p></div>
+    <footer class="sheet-foot"><button type="button" class="btn btn-ghost" data-bn="close">Vazgeç</button><button class="btn btn-primary" type="submit">Kaydet</button></footer></form>`;
+  if (!d.open) d.showModal();
 }
 
 async function startTree() {
@@ -299,6 +369,9 @@ function onClick(e) {
       const s = suggestSlot(b.nodes, m);
       formView(null, { parentId: s.parentId, side: s.side, name: m.full_name || '', career: m.career_level || 'Guest', userId: m.user_id }); break; }
     case 'edit': formView(b.nodes.find(n => n.id === id)); break;
+    case 'ins': formView(null, { insert: { mode: t.dataset.mode, ref: id, side: t.dataset.side || null } }); break;
+    case 'renew': renew(id); break;
+    case 'period': periodForm(); break;
     case 'back': paintSheet(); break;
     case 'close': dlg().close(); break;
     case 'tab': b.tab = t.dataset.t; paintSheet(); break;
@@ -338,6 +411,14 @@ async function onSubmit(e) {
   const btn = form.querySelector('[type="submit"]'); btn.disabled = true;
   try {
     if (kind === 'bn-node') await saveNode(form);
+    if (kind === 'bn-period') {
+      const days = Math.round(Number(form.elements.namedItem('days').value));
+      if (!(days >= 1 && days <= 365)) { form.querySelector('#bt-err').textContent = '1 ile 365 arasında bir sayı gir.'; return; }
+      const root = rootOf(b.nodes);
+      const { data, error } = await supabase.from('binary_nodes').update({ active_period: days }).eq('id', root.id).select().single();
+      if (error) { form.querySelector('#bt-err').textContent = trError(error); return; }
+      b.nodes = b.nodes.map(n => (n.id === root.id ? data : n)); dlg().close(); draw(); toast(`Aktiflik süresi ${days} gün.`);
+    }
     if (kind === 'bn-note') {
       const body = form.elements.namedItem('body').value.trim(); if (!body) return;
       const { data, error } = await supabase.from('binary_notes').insert({ node_id: form.dataset.id, body }).select().single();

@@ -24,6 +24,34 @@ export function estBonus(node) {
 }
 
 export const rootOf = nodes => nodes.find(x => !x.parent_id) || null;
+
+// Aktiflik gün sayacı: bitişe kaç gün kaldı (geçtiyse eksi), tarih yoksa null
+const dayStart = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+export function activeDays(node, today = new Date()) {
+  if (!node?.active_until) return null;
+  return Math.round((dayStart(node.active_until + 'T00:00:00') - dayStart(today)) / 864e5);
+}
+// ok: 8+ gün · soon: 0-7 gün · off: bitti
+export function activeState(days) {
+  if (days == null) return null;
+  return days < 0 ? 'off' : days <= 7 ? 'soon' : 'ok';
+}
+export function activeLabel(days) {
+  if (days == null) return 'Aktiflik girilmedi';
+  if (days < 0) return `Aktiflik ${-days} gün önce bitti`;
+  if (days === 0) return 'Aktiflik bugün bitiyor';
+  return `Aktifliğe ${days} gün`;
+}
+// Yenileme: bugünden itibaren süre kadar (bitiş ileri bir tarihteyse onun üstüne eklenmez; sipariş günü esas alınır)
+export function renewedUntil(period = 30, today = new Date()) {
+  const d = dayStart(today); d.setDate(d.getDate() + Number(period || 30));
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+// Önümüzdeki `within` gün içinde aktifliği bitecekler (bitmişler hariç), en yakın önce
+export function expiringSoon(nodes, within = 7, today = new Date()) {
+  return nodes.map(x => ({ x, d: activeDays(x, today) })).filter(o => o.d != null && o.d >= 0 && o.d <= within)
+    .sort((a, b) => a.d - b.d).map(o => o.x);
+}
 export const childOf = (nodes, id, side) => nodes.find(x => x.parent_id === id && x.side === side) || null;
 export const childrenOf = (nodes, id) => nodes.filter(x => x.parent_id === id);
 
@@ -74,7 +102,7 @@ export function aiContext(node, nodes, notes = [], leaderName = '') {
   const byId = id => nodes.find(x => x.id === id);
   const sp = byId(node.parent_id);
   const t = tierOf(node.entry_qv), nx = nextTier(node.entry_qv);
-  const line = x => `- ${x.full_name} | sponsor: ${byId(x.parent_id)?.full_name || '—'}${x.side ? ' / ' + SIDES[x.side].toLowerCase() : ''} | kariyer: ${x.career || 'Guest'} | giriş QV: ${x.entry_qv ?? '?'} | takım QV sol/sağ: ${n(x.left_qv)}/${n(x.right_qv)} | durum: ${NODE_STATUS[x.status] || x.status}`;
+  const line = x => `- ${x.full_name} | sponsor: ${byId(x.parent_id)?.full_name || '—'}${x.side ? ' / ' + SIDES[x.side].toLowerCase() : ''} | kariyer: ${x.career || 'Guest'} | giriş QV: ${x.entry_qv ?? '?'} | takım QV sol/sağ: ${n(x.left_qv)}/${n(x.right_qv)} | durum: ${NODE_STATUS[x.status] || x.status} | ${activeLabel(activeDays(x))}`;
   const sub = descendants(nodes, node.id);
   return [
     `Sen One More International'da binary (iki kollu) sistemde çalışan ${leaderName || 'bir lider'} için ekip stratejisi danışmanısın.`,
@@ -84,7 +112,7 @@ export function aiContext(node, nodes, notes = [], leaderName = '') {
     '',
     `ODAK KİŞİ: ${node.full_name}${node.one_more_id ? ' (ID ' + node.one_more_id + ')' : ''}`,
     `- Yer: ${sp ? `${sp.full_name} altında ${SIDES[node.side].toLowerCase()} kol` : 'ağacın tepesi'}`,
-    `- Kariyer: ${node.career || 'Guest'} | Durum: ${NODE_STATUS[node.status] || node.status} | Katılım: ${node.joined_on || '?'}`,
+    `- Kariyer: ${node.career || 'Guest'} | Durum: ${NODE_STATUS[node.status] || node.status} | Katılım: ${node.joined_on || '?'} | ${activeLabel(activeDays(node))}`,
     `- Giriş QV: ${node.entry_qv ?? '?'} → dilim: ${t ? '%' + t.p : 'henüz yok'}${nx ? ` (sonraki %${nx.p} için +${nx.qv - n(node.entry_qv)} QV)` : ''}`,
     `- Takım QV sol/sağ: ${n(node.left_qv)}/${n(node.right_qv)} | CV sol/sağ: ${n(node.left_cv)}/${n(node.right_cv)}`,
     `- Sol kolda ${legCount(nodes, node.id, 'L')}, sağ kolda ${legCount(nodes, node.id, 'R')} kişi`,
