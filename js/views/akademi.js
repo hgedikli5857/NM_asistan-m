@@ -188,8 +188,9 @@ async function signed(path) {
   return data.signedUrl;
 }
 // Dosyayı doğru türüyle indir (depo HTML'i düz metin olarak sunar; bu yüzden kod görünüyordu)
+// Dosya depoda değilse (uygulamayla gelen hazır PDF'ler) kendi adresinden okunur
 async function fileBlob(x) {
-  const res = await fetch(await signed(x.file_path));
+  const res = await fetch(x.file_path ? await signed(x.file_path) : new URL(x.url, location.href).href);
   if (!res.ok) throw new Error('Dosya indirilemedi.');
   const raw = await res.blob();
   return new Blob([raw], { type: mimeOf(x.file_name, raw.type) });
@@ -310,7 +311,7 @@ async function openItem(id) {
         : `<p class="muted">Bu bağlantı uygulama içinde gösterilemiyor. Yukarıdaki "Bağlantıyı aç" ile yeni sekmede açılır.</p>`;
       return;
     }
-    if (!x.file_path) { view.innerHTML = '<p class="muted">Dosya eklenmemiş.</p>'; return; }
+    if (!x.file_path && !x.url) { view.innerHTML = '<p class="muted">Dosya eklenmemiş.</p>'; return; }
     if (x.kind === 'belge') {
       const url = await signed(x.file_path);
       view.innerHTML = frame(`https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(url)}`, 'tall')
@@ -580,7 +581,8 @@ async function saveItem(form) {
     title: f('title').value.trim(), summary: f('summary').value.trim() || null, level: f('level').value,
     minutes: f('minutes').value ? +f('minutes').value : null, sort: f('sort').value ? +f('sort').value : 100,
     body: f('body').value.trim() || null, required: f('required').checked, published: f('published').checked,
-    url: URL_KINDS.includes(kind) ? f('url').value.trim() : null
+    url: URL_KINDS.includes(kind) ? f('url').value.trim()
+      : (FILE_KINDS.includes(kind) && !f('file').files[0] && old?.kind === kind && !old.file_path ? old.url : null)
   };
   const qt = f('quiz').value.trim();
   row.quiz = qt ? parseQuizText(qt) : null;
@@ -591,7 +593,7 @@ async function saveItem(form) {
   if (kind === 'yazi' && !row.body) { err.textContent = 'Metni yaz.'; return; }
   if (qt && !row.quiz) { err.textContent = 'Quiz biçimi okunamadı: her soruda en az 2 seçenek ve * ile işaretli bir doğru cevap olmalı.'; return; }
   const needsFile = FILE_KINDS.includes(kind);
-  if (needsFile && !file && !(old?.file_path && old.kind === kind)) { err.textContent = kind === 'ses' ? 'Ses dosyası seç ya da kaydet.' : 'Dosya seç.'; return; }
+  if (needsFile && !file && !((old?.file_path || old?.url) && old.kind === kind)) { err.textContent = kind === 'ses' ? 'Ses dosyası seç ya da kaydet.' : 'Dosya seç.'; return; }
   if (file) {
     if (kindFromFile(file) !== kind) { err.textContent = `Seçtiğin dosya ${KINDS[kind].label} değil.`; return; }
     if (file.size > 50 * 1048576) { err.textContent = 'Dosya 50 MB\'tan büyük. Videoyu YouTube\'a "liste dışı" ya da Drive\'a yükleyip bağlantı olarak ekleyebilirsin.'; return; }
