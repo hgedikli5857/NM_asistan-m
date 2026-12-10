@@ -5,4 +5,4 @@ export const SUPABASE_URL = 'https://dpiuyhwjvagezsuhgqxp.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_df7D0hq4YaF3B-Ph9-KgRg_mBAsqpIx';
 
 export const APP_NAME = 'NM Departmanı';
-export const APP_VERSION = '3.25.0 — Binary: One More ofis düzeni, kolda çoklu kişi, aktiflik geri sayımı';
+export const APP_VERSION = '3.26.0 — Akademi: ilgili materyaller (rehber ↔ eğitim videoları)';

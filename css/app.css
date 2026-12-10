@@ -1091,3 +1091,21 @@ dialog.bt-sheet { overflow-x: hidden; }
 .bt-timer .btn { color: #fff; border-color: rgba(255, 255, 255, .35); }
 .bt-timer.bt-ac-soon b { color: #F5B041; }
 .bt-timer.bt-ac-off b { color: #FF7A6B; }
+
+/* Akademi: ilgili materyaller */
+.lib-rel { margin-top: 18px; }
+.lib-rel h3 { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 1rem; }
+.lib-rel h3 .small { margin-left: auto; font-weight: 500; }
+.lib-rel-list { display: grid; gap: 8px; }
+.lib-rel-item { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; text-align: left;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+.lib-rel-item:hover { border-color: var(--gold-500); }
+.lib-rel-item b { display: block; font-size: .9rem; line-height: 1.3; }
+.lib-rel-item small { color: var(--text-muted); font-size: .75rem; }
+.lib-rel-item > .ti:last-child { font-size: 1.25rem; color: var(--navy-500); }
+.lib-rel-item.ok > .ti:last-child { color: var(--success); }
+.lib-rel-pick .rel-q { width: 100%; margin: 8px 0; }
+.rel-box { max-height: 260px; overflow: auto; display: grid; gap: 8px; padding-right: 4px; }
+.rel-g { display: grid; gap: 4px; }
+.rel-g > small { font-weight: 700; color: var(--text-muted); }
+.rel-box .inline-check { align-items: flex-start; }

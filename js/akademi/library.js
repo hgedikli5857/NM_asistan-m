@@ -211,3 +211,12 @@ export function parseQuizText(text) {
 export function quizToText(quiz) {
   return (quiz || []).map(x => [x.q, ...x.o.map((o, i) => `${i === x.a ? '*' : '-'} ${o}`)].join('\n')).join('\n\n');
 }
+
+// İlgili materyaller: iki yönlü (A → B bağlıysa B'de de A görünür), yayında olanlar, sıra korunur
+export function relatedOf(items, x, visible = i => i.published) {
+  if (!x) return [];
+  const ids = new Set(x.related_ids || []);
+  for (const i of items) if (i.id !== x.id && (i.related_ids || []).includes(x.id)) ids.add(i.id);
+  const order = [...(x.related_ids || []), ...[...ids].filter(id => !(x.related_ids || []).includes(id))];
+  return order.map(id => items.find(i => i.id === id)).filter(i => i && i.id !== x.id && visible(i));
+}

@@ -6,7 +6,7 @@ import { earnedBadges, programDay } from '../akademi/badges.js';
 import { dailyMetrics, activeStreak } from '../olcum/metrics.js';
 import { KINDS, LEVELS, DISCLAIMERS, progressId, kindFromFile, embedUrl, driveInfo, requiredPath, filterItems, sortItems,
   normalizeQuiz, scoreQuiz, aiQuizPrompt, renderText, parseQuizText, quizToText, FILE_KINDS, URL_KINDS, FOLDER_COLORS, DEFAULT_FOLDERS,
-  childrenOf, folderPath, descendantIds, flatTree, folderStats, rootCategory, mimeOf, textDocHtml } from '../akademi/library.js';
+  childrenOf, folderPath, descendantIds, flatTree, folderStats, rootCategory, mimeOf, textDocHtml, relatedOf } from '../akademi/library.js';
 import { aiChat, aiAvailable, extractJSON } from '../ai/client.js';
 
 const TABS = [
@@ -290,6 +290,7 @@ async function openItem(id) {
       ${x.kind !== 'yazi' && x.body ? `<div class="lib-notes">${renderText(x.body, esc)}</div>` : ''}
       ${x.quiz?.length ? `<h3>Kısa quiz</h3>${x.quiz.map((q, qi) => `<fieldset class="quiz-q" data-q="${qi}"><legend>${qi + 1}. ${esc(q.q)}</legend>
         ${q.o.map((o, oi) => `<label class="quiz-o"><input type="radio" name="q${qi}" value="${oi}"><span>${esc(o)}</span></label>`).join('')}</fieldset>`).join('')}` : ''}
+      ${relatedHtml(x)}
       <p class="error" id="q-error" role="alert"></p>
       ${done ? `<p class="small muted"><i class="ti ti-circle-check" aria-hidden="true"></i> Bunu tamamladın${s.progress.get(progressId(x.id))?.score != null ? ` (%${s.progress.get(progressId(x.id)).score})` : ''}.</p>` : ''}
     </div>
@@ -449,6 +450,34 @@ async function loadTeam() {
 }
 
 // ---------------- Materyal formu ----------------
+// Bu materyalle ilgili diğer materyaller (rehber ↔ videolar); izlenenler işaretli
+function relatedHtml(x) {
+  const rel = relatedOf(s.items, x, i => i.published || canEdit(i));
+  if (!rel.length) return '';
+  const n = rel.filter(i => s.progress.has(progressId(i.id))).length;
+  return `<section class="lib-rel"><h3><i class="ti ti-link" aria-hidden="true"></i> Bu konuyla ilgili materyaller <span class="small muted">${n}/${rel.length} tamamlandı</span></h3>
+    <div class="lib-rel-list">${rel.map(i => { const ok = s.progress.has(progressId(i.id));
+      return `<button type="button" class="lib-rel-item${ok ? ' ok' : ''}" data-open="${i.id}">
+        <span class="lib-icon k-${i.kind}"><i class="ti ${(KINDS[i.kind] || KINDS.link).icon}" aria-hidden="true"></i></span>
+        <span><b>${esc(i.title)}</b><small>${esc(KINDS[i.kind]?.label || '')}${i.minutes ? ` · ${i.minutes} dk` : ''}${i.folder_id ? ' · ' + esc(folderName(i.folder_id)) : ''}</small></span>
+        <i class="ti ${ok ? 'ti-circle-check' : 'ti-player-play'}" aria-hidden="true"></i></button>`; }).join('')}</div></section>`;
+}
+
+// Düzenleme formunda ilgili materyal seçimi: klasöre göre gruplu, aranabilir
+function relatedPicker(x) {
+  const sel = new Set(x?.related_ids || []);
+  const pool = s.items.filter(i => i.id !== x?.id && canEdit(i));
+  if (!pool.length) return '';
+  const groups = new Map();
+  for (const i of pool) { const k = i.folder_id ? folderName(i.folder_id) : 'Kütüphane'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); }
+  return `<fieldset class="reel-scene lib-rel-pick" style="margin-top:12px"><legend>İlgili materyaller <span class="small muted" id="rel-n">${sel.size} seçili</span></legend>
+    <span class="small muted">Bu materyali açan kişi seçtiklerini altında "Bu konuyla ilgili" listesinde görür (ör. Davet Rehberi → davet videoları). Bağ iki yönlüdür.</span>
+    <input type="search" class="rel-q" placeholder="Materyal ara…" aria-label="İlgili materyal ara">
+    <div class="rel-box">${[...groups].map(([g, list]) => `<div class="rel-g"><small>${esc(g)}</small>${list.map(i =>
+      `<label class="inline-check" data-t="${esc(i.title.toLocaleLowerCase('tr-TR'))}"><input type="checkbox" name="related" value="${i.id}" ${sel.has(i.id) ? 'checked' : ''}>
+        <i class="ti ${(KINDS[i.kind] || KINDS.link).icon}" aria-hidden="true"></i> ${esc(i.title)}</label>`).join('')}</div>`).join('')}</div></fieldset>`;
+}
+
 let rec = null; // ses kaydı { mr, chunks, blob, url, t0, timer }
 function itemForm(x = null) {
   const v = x || { kind: 'pdf', folder_id: s.folder || null, level: 'baslangic', required: false, published: true, sort: 100 };
@@ -484,6 +513,7 @@ function itemForm(x = null) {
         <label class="inline-check"><input type="checkbox" name="published" ${v.published ? 'checked' : ''}> Yayında</label>
       </div>
       <div class="field"><label for="i-sort">Sıra</label><input id="i-sort" name="sort" type="number" min="0" max="9999" value="${esc(v.sort ?? 100)}"></div>
+      ${relatedPicker(x)}
       <fieldset class="reel-scene" style="margin-top:12px"><legend>Quiz (isteğe bağlı)</legend>
         <textarea id="i-quiz" name="quiz" rows="6" placeholder="Soru?&#10;* doğru seçenek&#10;- yanlış seçenek&#10;- yanlış seçenek&#10;&#10;İkinci soru?&#10;- …">${esc(quizToText(v.quiz))}</textarea>
         <span class="small muted">Sorular arasında boş satır bırak; doğru seçeneğin başına * koy. Geçme notu %60.</span>
@@ -554,6 +584,7 @@ async function saveItem(form) {
   };
   const qt = f('quiz').value.trim();
   row.quiz = qt ? parseQuizText(qt) : null;
+  row.related_ids = [...form.querySelectorAll('input[name="related"]:checked')].map(c => c.value).slice(0, 40);
   if (row.title.length < 2) { err.textContent = 'Başlık yaz.'; return; }
   if (URL_KINDS.includes(kind) && !/^https?:\/\//i.test(row.url || '')) { err.textContent = 'Geçerli bir bağlantı gir (https://…).'; return; }
   if (kind === 'drive' && !driveInfo(row.url)) { err.textContent = 'Bu bir Google Drive / Dokümanlar bağlantısı değil. Diğer bağlantılar için "Bağlantı" türünü seç.'; return; }
@@ -623,6 +654,16 @@ async function quizAi(btn) {
 }
 
 function onInput(e) {
+  if (e.target.classList.contains('rel-q')) {
+    const q = e.target.value.trim().toLocaleLowerCase('tr-TR');
+    e.target.form.querySelectorAll('.rel-box label').forEach(l => { l.hidden = !!q && !l.dataset.t.includes(q); });
+    e.target.form.querySelectorAll('.rel-g').forEach(g => { g.hidden = ![...g.querySelectorAll('label')].some(l => !l.hidden); });
+    return;
+  }
+  if (e.target.name === 'related') {
+    const n = e.target.form.querySelector('#rel-n'); if (n) n.textContent = `${e.target.form.querySelectorAll('input[name="related"]:checked').length} seçili`;
+    return;
+  }
   if (e.target.dataset.lib === 'q') {
     s.q = e.target.value;
     const pos = e.target.selectionStart;
