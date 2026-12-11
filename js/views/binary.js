@@ -5,7 +5,7 @@ import { esc, toast, trError } from '../ui.js';
 import { aiChat, aiAvailable } from '../ai/client.js';
 import { TIERS, SIDES, NODE_STATUS, tierOf, nextTier, estBonus, rootOf, childrenOf, descendants,
   legCount, legMembers, suggestSide, pathTo, wouldCycle, unplaced, suggestSlot, aiContext,
-  activeDays, activeState, activeLabel, renewedUntil, expiringSoon, countdown, isActive, untilDate } from '../ekip/binary.js';
+  activeDays, activeState, activeLabel, renewedUntil, expiringSoon, countdown, isActive, untilDate, matchCandidates } from '../ekip/binary.js';
 
 const CAREERS = ['Guest', 'Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond'];
 const QUICK = [
@@ -75,8 +75,9 @@ function draw(centerTree = false) {
     })()}
     ${waiting.length ? `<section class="card bt-wait"><h2><i class="ti ti-user-question" aria-hidden="true"></i> Yerleştirilmeyi bekleyenler</h2>
       <p class="small muted">Davetinle uygulamaya katılan bu kişiler henüz ağaçta değil.</p>
-      <div class="chips">${waiting.map(m => `<button class="chip" data-bn="place" data-user="${esc(m.user_id)}">
-        <i class="ti ti-plus" aria-hidden="true"></i>${esc(m.full_name || 'İsimsiz')}</button>`).join('')}</div></section>` : ''}
+      <div class="chips">${waiting.map(m => { const hit = matchCandidates(m, b.nodes).length;
+        return `<button class="chip${hit ? ' bt-hit' : ''}" data-bn="place" data-user="${esc(m.user_id)}">
+        <i class="ti ${hit ? 'ti-link' : 'ti-plus'}" aria-hidden="true"></i>${esc(m.full_name || 'İsimsiz')}${hit ? ' · ağaçta olabilir' : ''}</button>`; }).join('')}</div></section>` : ''}
     ${(() => { const c = countdown(root), d = activeDays(root);
       return `<div class="bt-timer ${c ? 'bt-ac-' + activeState(d) : root.active_until ? 'bt-ac-off' : ''}" role="timer">
         <i class="ti ti-clock-hour-4" aria-hidden="true"></i><span>Aktifliğin</span>
@@ -186,13 +187,61 @@ function infoHTML(x) {
       <dt>Durum</dt><dd>${esc(NODE_STATUS[x.status] || x.status)}</dd>
       <dt>Telefon</dt><dd>${esc(x.phone || '—')}</dd>
       <dt>Katılım</dt><dd>${x.joined_on ? esc(new Date(x.joined_on).toLocaleDateString('tr-TR')) : '—'}</dd>
-      <dt>Uygulamada</dt><dd>${x.member_user_id ? 'Evet, ekip üyesi' : 'Hayır (elle eklendi)'}</dd>
+      <dt>Uygulamada</dt><dd>${x.member_user_id ? `Evet, ekip üyesi${x.member_user_id !== ctx.user.id ? ` <button class="btn btn-ghost sm" data-bn="unlink" data-id="${esc(x.id)}">Eşleşmeyi kaldır</button>` : ''}` : 'Hayır (elle eklendi)'}</dd>
       <dt>Doğrudan alt</dt><dd>${kids.length ? kids.map(k => `<button class="chip" data-bn="open" data-id="${esc(k.id)}">${esc(k.full_name)}</button>`).join(' ') : '—'}</dd></dl>
+    ${memberStats(x)}${linkBox(x)}
     <div class="bt-acts"><button class="btn btn-primary" data-bn="edit" data-id="${esc(x.id)}"><i class="ti ti-edit" aria-hidden="true"></i> Düzenle</button>
       <button class="btn btn-ghost" data-bn="ins" data-mode="ust" data-id="${esc(x.id)}"><i class="ti ti-arrow-bar-to-up" aria-hidden="true"></i> Üstüne ekle</button>
       ${['L', 'R'].map(s => `<button class="btn btn-ghost" data-bn="add" data-parent="${esc(x.id)}" data-side="${s}">+ ${s === 'L' ? 'Sol' : 'Sağ'} kola ekle</button>`
         + (legMembers(b.nodes, x.id, s).length ? `<button class="btn btn-ghost" data-bn="ins" data-mode="alt" data-side="${s}" data-id="${esc(x.id)}"><i class="ti ti-arrow-bar-to-down" aria-hidden="true"></i> ${s === 'L' ? 'Sol' : 'Sağ'} kola araya ekle</button>` : '')).join('')}
       ${kids.length ? '' : `<button class="btn btn-ghost" data-bn="del" data-id="${esc(x.id)}"><i class="ti ti-trash" aria-hidden="true"></i> Sil</button>`}</div>`;
+}
+
+// Eşleşmiş üyenin uygulamadaki çalışması (Ekip ekranındaki sayılar)
+function memberStats(x) {
+  const m = x.member_user_id && x.member_user_id !== ctx.user.id && team.find(y => y.user_id === x.member_user_id);
+  if (!m || m.contacts_7d == null) return '';
+  const last = m.last_activity_at ? new Date(m.last_activity_at).toLocaleDateString('tr-TR') : '—';
+  return `<div class="bt-mstats"><span class="small muted">Uygulamada son 7 gün</span><dl>
+    <div><dt>Temas</dt><dd>${m.contacts_7d}</dd></div><div><dt>Davet</dt><dd>${m.invites_7d}</dd></div>
+    <div><dt>Sunum</dt><dd>${m.presentations_7d}</dd></div><div><dt>Akademi</dt><dd>${m.academy_done}</dd></div>
+    <div><dt>Son temas</dt><dd>${esc(last)}</dd></div></dl></div>`;
+}
+
+// Elle eklenmiş kartı uygulamaya katılmış bir üyeyle eşleştir (en olası isim önce)
+const waitingMembers = () => unplaced(team, b.nodes).filter(m => m.user_id !== ctx.user.id);
+function linkBox(x) {
+  if (x.member_user_id) return '';
+  const w = waitingMembers();
+  if (!w.length) return `<p class="small muted bt-linkhint"><i class="ti ti-link" aria-hidden="true"></i> Bu kişiyi uygulamaya davet edersen, katıldığında bu kartla eşleştirebilirsin. Kart onun sayılarıyla birlikte görünür.</p>`;
+  const ranked = [...w].sort((a, b2) => matchCandidates(b2, [x]).length - matchCandidates(a, [x]).length);
+  return `<div class="bt-link"><label for="bt-lk"><i class="ti ti-link" aria-hidden="true"></i> Uygulamadaki üyeyle eşleştir</label>
+    <div class="bt-link-row"><select id="bt-lk">${ranked.map(m => `<option value="${esc(m.user_id)}">${esc(m.full_name || 'İsimsiz')}${matchCandidates(m, [x]).length ? ' (isim eşleşiyor)' : ''}</option>`).join('')}</select>
+    <button class="btn btn-gold sm" data-bn="link-sel" data-id="${esc(x.id)}">Eşleştir</button></div></div>`;
+}
+
+// Bekleyen üyeye dokununca: ağaçta aynı isimde kart varsa önce onu sor, yoksa yeni kart formu
+function placeMember(m) {
+  const hits = matchCandidates(m, b.nodes);
+  if (!hits.length) { const s = suggestSlot(b.nodes, m);
+    formView(null, { parentId: s.parentId, side: s.side, name: m.full_name || '', career: m.career_level || 'Guest', userId: m.user_id }); return; }
+  const d = dlg();
+  d.innerHTML = `${sheetHead(m.full_name || 'Yeni üye', 'Bu kişi ağaçta zaten olabilir', false)}
+    <div class="sheet-body"><p>Uygulamaya katılan <b>${esc(m.full_name || 'üye')}</b>, ağaçtaki şu kart mı? Eşleştirirsen yeni kart açılmaz; mevcut kart onun hesabına bağlanır.</p>
+      <div class="bt-cands">${hits.map(n => { const sp = b.nodes.find(y => y.id === n.parent_id);
+        return `<button class="bt-cand" data-bn="link" data-id="${esc(n.id)}" data-user="${esc(m.user_id)}">
+          <span class="bt-av ${isActive(n) ? 'on' : 'off'}">${esc(initials(n.full_name))}</span>
+          <span><b>${esc(n.full_name)}</b><small>${n.one_more_id ? 'ID ' + esc(n.one_more_id) + ' · ' : ''}${sp ? esc(sp.full_name) + ' › ' + SIDES[n.side] + ' kol' : 'Ağacın tepesi'}</small></span>
+          <span class="btn btn-gold sm">Evet, bu</span></button>`; }).join('')}</div></div>
+    <footer class="sheet-foot"><button type="button" class="btn btn-ghost" data-bn="place-new" data-user="${esc(m.user_id)}">Hayır, yeni kart aç</button></footer>`;
+  if (!d.open) d.showModal();
+}
+
+async function linkNode(nodeId, userId) {
+  const { error } = await supabase.from('binary_nodes').update({ member_user_id: userId }).eq('id', nodeId);
+  if (error) { toast(trError(error)); return; }
+  const n = b.nodes.find(y => y.id === nodeId); if (n) n.member_user_id = userId;
+  draw(); showNode(nodeId, 'info'); toast('Eşleştirildi. Kart artık uygulamadaki üyeye bağlı.');
 }
 
 function notesHTML(x, notes) {
@@ -382,9 +431,18 @@ function onClick(e) {
     case 'zoom': b.zoom = Math.min(1.6, Math.max(.4, b.zoom + Number(t.dataset.d) * .15)); draw(); break;
     case 'add': { const pid = t.dataset.parent || rootOf(b.nodes)?.id;
       formView(null, { parentId: pid, side: t.dataset.side || suggestSide(b.nodes, pid) }); break; }
-    case 'place': { const m = team.find(y => y.user_id === t.dataset.user); if (!m) return;
+    case 'place': { const m = team.find(y => y.user_id === t.dataset.user); if (m) placeMember(m); break; }
+    case 'place-new': { const m = team.find(y => y.user_id === t.dataset.user); if (!m) return;
       const s = suggestSlot(b.nodes, m);
       formView(null, { parentId: s.parentId, side: s.side, name: m.full_name || '', career: m.career_level || 'Guest', userId: m.user_id }); break; }
+    case 'link': linkNode(id, t.dataset.user); break;
+    case 'link-sel': { const u = el.querySelector('#bt-lk')?.value; if (u) linkNode(id, u); break; }
+    case 'unlink': confirmThen(t, async () => {
+      const { error } = await supabase.from('binary_nodes').update({ member_user_id: null }).eq('id', id);
+      if (error) { toast(trError(error)); return; }
+      const n = b.nodes.find(y => y.id === id); if (n) n.member_user_id = null;
+      draw(); showNode(id, 'info'); toast('Eşleşme kaldırıldı; kart ağaçta kalıyor.');
+    }); break;
     case 'edit': formView(b.nodes.find(n => n.id === id)); break;
     case 'ins': formView(null, { insert: { mode: t.dataset.mode, ref: id, side: t.dataset.side || null } }); break;
     case 'renew': renew(id); break;

@@ -74,3 +74,18 @@ console.log('binary ağaç testleri geçti');
   assert.deepEqual(soon.map(x => x.id), ['b', 'a']);
   console.log('aktiflik ok');
 }
+
+// Üye ↔ elle eklenmiş kart eşleştirme
+{
+  const { nameScore, matchCandidates } = await import('../js/ekip/binary.js');
+  assert.equal(nameScore('HALİL İBRAHİM AKBAŞ', 'Halil İbrahim Akbaş'), 3);
+  assert.equal(nameScore('halil ibrahim akbas', 'Halil İbrahim Akbaş'), 3, 'Türkçe harfsiz yazım');
+  assert.equal(nameScore('Halil Akbaş', 'Halil İbrahim Akbaş'), 2, 'ikinci ad eksik');
+  assert.equal(nameScore('Esma Gedikli', 'Esma Doğan Gedikli'), 2);
+  assert.equal(nameScore('Halil Yılmaz', 'Halil İbrahim Akbaş'), 0);
+  assert.equal(nameScore('Halil', 'Halil İbrahim Akbaş'), 0, 'tek kelime yetmez');
+  const T = [{ id: 'a', full_name: 'Halil İbrahim Akbaş' }, { id: 'b', full_name: 'Halil Akbaş', member_user_id: 'u9' },
+             { id: 'c', full_name: 'Ebru Sastım' }];
+  assert.deepEqual(matchCandidates({ full_name: 'Halil Akbaş' }, T).map(n => n.id), ['a'], 'bağlı kart önerilmez');
+  console.log('eşleştirme testleri geçti');
+}

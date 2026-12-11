@@ -141,3 +141,26 @@ export function aiContext(node, nodes, notes = [], leaderName = '') {
     '', `TÜM AĞAÇ (${nodes.length} kişi):`, ...nodes.slice(0, 80).map(line)
   ].join('\n');
 }
+
+// Uygulamaya katılan üyeyi ağaçtaki elle eklenmiş kartla eşleştirme (isme göre).
+// Türkçe harf ve büyük/küçük farkı yok sayılır; ikinci ad farkı tolere edilir.
+export function nameKey(s) {
+  return String(s || '').toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/ı/g, 'i').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+export function nameScore(a, b) {
+  const x = nameKey(a), y = nameKey(b);
+  if (!x || !y) return 0;
+  if (x === y) return 3;
+  const p = x.split(' '), q = y.split(' ');
+  if (p.length > 1 && q.length > 1 && p[0] === q[0] && p.at(-1) === q.at(-1)) return 2;  // ilk + soyad aynı
+  const [s, l] = p.length <= q.length ? [p, q] : [q, p];
+  if (s.length > 1 && s.every(t => l.includes(t))) return 1;                             // biri diğerinin içinde
+  return 0;
+}
+// Üye için aday kartlar: henüz bir üyeye bağlanmamış, en iyi eşleşme önce
+export function matchCandidates(member, nodes) {
+  return nodes.filter(n => !n.member_user_id)
+    .map(n => ({ n, s: nameScore(member?.full_name, n.full_name) })).filter(o => o.s > 0)
+    .sort((a, b) => b.s - a.s).map(o => o.n);
+}

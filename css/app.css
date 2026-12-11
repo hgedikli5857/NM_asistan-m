@@ -1155,3 +1155,21 @@ dialog.bt-sheet { overflow-x: hidden; }
 .dup-totals { margin: 0 0 8px; padding-left: 18px; display: grid; gap: 4px; }
 .dup-sample { padding-left: 18px; display: grid; gap: 8px; }
 .warn-text { color: var(--danger); }
+
+/* Binary: uygulamadaki üyeyle eşleştirme */
+.chip.bt-hit { border-color: var(--gold-500); background: color-mix(in srgb, var(--gold-500) 12%, transparent); }
+.bt-link { margin: 12px 0; padding: 12px; border: 1px dashed var(--gold-500); border-radius: 12px; }
+.bt-link label { display: flex; align-items: center; gap: 6px; font-weight: 600; margin-bottom: 8px; }
+.bt-link-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.bt-link-row select { flex: 1 1 200px; }
+.bt-linkhint { display: flex; gap: 6px; align-items: flex-start; margin: 10px 0; }
+.bt-cands { display: grid; gap: 8px; margin-top: 10px; }
+.bt-cand { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; width: 100%; padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.bt-cand:hover { border-color: var(--gold-500); }
+.bt-cand small { display: block; color: var(--text-muted); font-size: .78rem; }
+.bt-cand .bt-av { position: static; transform: none; }
+.bt-mstats { margin: 12px 0; padding: 10px 12px; border-radius: 12px; background: var(--surface-2, rgba(0,0,0,.03)); }
+.bt-mstats dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); gap: 6px; margin: 6px 0 0; }
+.bt-mstats dt { font-size: .72rem; color: var(--text-muted); }
+.bt-mstats dd { margin: 0; font-weight: 700; }
