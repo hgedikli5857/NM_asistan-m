@@ -20,9 +20,32 @@ export const TEMPS = {
   soguk: { label: 'Soğuk', cls: 'cold' }
 };
 
-export const KINDS = { mesaj: 'Mesaj', arama: 'Arama', yuz_yuze: 'Yüz yüze', sunum: 'Sunum', not: 'Not' };
+export const KINDS = { mesaj: 'Mesaj', cevap: 'Cevap geldi', arama: 'Arama', yuz_yuze: 'Yüz yüze', sunum: 'Sunum', not: 'Not' };
 export const CHANNELS = ['WhatsApp', 'Instagram', 'Telefon', 'Yüz yüze', 'Facebook', 'LinkedIn', 'Diğer'];
 export const SOURCES = ['Sıcak liste', 'Sosyal medya', 'Referans', 'Etkinlik', 'Web sitesi', 'Diğer'];
+
+// ---------- "Konuştum" (hızlı etkileşim kaydı) ----------
+// follow: türe göre varsayılan takip günü (kullanıcı chip ile değiştirebilir)
+export const QUICK_KINDS = [
+  { id: 'mesaj', label: 'Mesaj gönderdim', icon: 'ti-send', follow: 4 },
+  { id: 'cevap', label: 'Cevap geldi', icon: 'ti-message-reply', follow: 2 },
+  { id: 'arama', label: 'Arama', icon: 'ti-phone-call', follow: 2 },
+  { id: 'yuz_yuze', label: 'Yüz yüze', icon: 'ti-users', follow: 2 }
+];
+export const FOLLOW_DAYS = [2, 4, 10, 30];
+export const defaultFollowDays = kind => QUICK_KINDS.find(k => k.id === kind)?.follow ?? 2;
+
+// Kanal seçenekleri ve varsayılanı adayın kendi kanalından.
+// "Instagram DM" → Instagram; listede olmayan bir değer (ör. "Google Form") olduğu gibi ilk seçenek olur.
+// Kanal boş ya da "Bilinmiyor" ise telefonu olan aday için WhatsApp.
+export function quickChannel(channel, hasPhone = false) {
+  const raw = String(channel || '').trim();
+  const low = raw.toLocaleLowerCase('tr-TR');
+  if (!raw || low === 'bilinmiyor') return { options: CHANNELS, selected: hasPhone ? 'WhatsApp' : '' };
+  const hit = CHANNELS.find(c => { const x = c.toLocaleLowerCase('tr-TR'); return low === x || low.startsWith(x + ' '); });
+  if (hit) return { options: CHANNELS, selected: hit };
+  return { options: [raw, ...CHANNELS], selected: raw };
+}
 
 export const QUIET_DAYS = 5; // bu kadar gün temas yoksa "sessiz" sayılır
 const DAY = 864e5;

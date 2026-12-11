@@ -1,13 +1,13 @@
 // Ölçüm birimi: KPI hesapları (saf fonksiyonlar, tarayıcı dışında test edilebilir)
 //
 // Tanımlar:
-//  yeni temas = bir adayla ilk kez kaydedilen mesaj/arama/yüz yüze görüşme
-//  takip      = aynı adayla sonraki mesaj/arama/yüz yüze görüşmeler
+//  yeni temas = bir adayla ilk kez kaydedilen mesaj/cevap/arama/yüz yüze görüşme
+//  takip      = aynı adayla sonraki mesaj/cevap/arama/yüz yüze görüşmeler
 //  davet      = adayın "Davet" aşamasına geçişi
 //  sunum      = "Sunum" kaydı ya da "Sunum" aşamasına geçiş (aynı gün, aynı aday bir kez sayılır)
 //  yeni aday  = listeye eklenen kişi
 
-const CONTACT_KINDS = new Set(['mesaj', 'arama', 'yuz_yuze', 'sunum']);
+const CONTACT_KINDS = new Set(['mesaj', 'cevap', 'arama', 'yuz_yuze', 'sunum']);
 
 export function dayKey(d) {
   const x = new Date(d);

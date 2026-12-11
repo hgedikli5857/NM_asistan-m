@@ -1109,3 +1109,49 @@ dialog.bt-sheet { overflow-x: hidden; }
 .rel-g { display: grid; gap: 4px; }
 .rel-g > small { font-weight: 700; color: var(--text-muted); }
 .rel-box .inline-check { align-items: flex-start; }
+
+/* ===================== Kazanım: "Konuştum" (v3.27) ===================== */
+.btn-talk { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 12px; border-radius: 10px; border: 0; background: var(--gold-500); color: var(--navy-900); font-weight: 600; font-size: .85rem; cursor: pointer; white-space: nowrap; }
+.btn-talk:hover { background: var(--gold-600); color: #fff; }
+.btn-talk i { font-size: 1.1rem; }
+.talk-group { border: 0; padding: 0; margin: 0 0 14px; min-width: 0; }
+.talk-group legend { font-size: .8rem; font-weight: 600; color: var(--text-muted); margin-bottom: 6px; padding: 0; }
+.chip.big { min-height: 48px; justify-content: center; font-size: .95rem; border-radius: 12px; }
+.talk-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.talk-kinds .chip i { font-size: 1.15rem; }
+.talk-follow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.talk-scroll { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.talk-scroll .chip { min-height: 40px; flex-shrink: 0; }
+.talk [data-follow-hint] { margin: 6px 0 0; }
+.talk-foot .btn { min-height: 52px; font-size: 1.05rem; font-weight: 700; }
+@media (max-width: 560px) {
+  .p-actions .btn-talk { height: 36px; padding: 0 9px; font-size: .8rem; gap: 4px; }
+  .p-row .p-name { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; line-height: 1.25; }
+  .dup-bar > span { flex-basis: 100%; }
+  .talk .sheet-body { padding-top: 10px; }
+  .talk-foot { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 360px) {
+  .p-actions .btn-talk span { display: none; }
+}
+
+/* ===================== Kazanım: mükerrer kayıtlar (v3.27) ===================== */
+.dup-banner { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; border-left: 4px solid var(--gold-500); }
+.dup-banner > i { font-size: 1.5rem; color: var(--gold-600); }
+.dup-banner > div { flex: 1; min-width: 0; }
+.dup-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+.dup-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; position: sticky; top: 0; z-index: 2; margin: 12px 0; }
+.dup-bar > span { flex: 1; }
+.dup-list { display: grid; gap: 12px; }
+.dup-group header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.dup-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; cursor: pointer; }
+.dup-item input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--navy-800); flex-shrink: 0; }
+.dup-item:has(input:checked) { border-color: var(--gold-500); background: var(--surface-2); }
+.dup-body { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.dup-notes { white-space: pre-line; overflow-wrap: anywhere; }
+.dup-keep-tag { display: none; font-size: .72rem; font-weight: 700; color: var(--gold-600); white-space: nowrap; }
+.dup-item:has(input:checked) .dup-keep-tag { display: inline; }
+.dup-preview { border: 2px solid var(--gold-500); margin: 12px 0; }
+.dup-totals { margin: 0 0 8px; padding-left: 18px; display: grid; gap: 4px; }
+.dup-sample { padding-left: 18px; display: grid; gap: 8px; }
+.warn-text { color: var(--danger); }

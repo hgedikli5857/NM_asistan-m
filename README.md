@@ -104,3 +104,11 @@ Ekip → **Binary ağaç**. Kod: `js/ekip/binary.js` (dilim, kol sayısı, yerle
 - Kişi kartı: giriş QV'ye göre takım bonusu dilimi (100→%11, 300→%13, 500→%15, 700→%17, 1000→%19), sonraki dilime kalan QV, sol/sağ takım QV, tahmini bonus (zayıf kol CV × %).
 - Notlar veritabanında; AI strateji sohbeti kişi bilgisi + notlar + ağaçla çalışır, telefon gönderilmez, sohbet geçmişi yalnızca bu cihazda.
 - Ağaç ve notlar yalnızca oluşturan kişiye görünür (RLS). Rakamlar şirket panelinden elle girilir.
+
+## "Konuştum" ve mükerrer birleştirme (v3.27)
+Migration: `supabase/migrations/20261211100000_hizli_temas_birlestirme.sql`. Veritabanı testi: `supabase/tests/hizli_temas_birlestirme_test.sql`.
+- **Konuştum:** aday satırında ve kartında. Tür (Mesaj gönderdim / Cevap geldi / Arama / Yüz yüze), kanal (varsayılanı adayın kanalı), tek satır özet, takip (2/4/10/30 gün). Takip varsayılanı türe göre: mesaj 4 gün, diğerleri 2 gün; takip chip'ine dokunulursa o seçim korunur.
+- Kayıt `log_contact` ile tek işlemde yapılır: etkileşim satırı, `last_contact_at`, `next_follow_up_at` (Türkiye saatiyle 10:00), aşama "liste" ise "temas". Aşama geçmişini mevcut `prospects_stage_log` trigger'ı yazar (çift kayıt yok).
+- **Mükerrerler:** Adaylar sekmesindeki uyarıdan açılır. Eşleştirme isim (küçük harf, boşluksuz) + telefon (yalnızca rakam); telefonsuz kayıtlar eşleşmez. Ana kayıt önerisi: bot bağlantılı → en çok bağlı kaydı olan → en eski.
+- Birleştirme (`merge_prospects_bulk`): önce kuru çalıştırma (önizleme), onayla aynı girdi tek işlemde uygulanır. Notlar "---" ile, ilgi alanları tekrarsız, etiketler birleşim; görüşme, randevu, görev ve KVKK kayıtları ana kayda taşınır. Diğer kayıtlar **silinmez**, `deleted_at` ile pasifleşir; `extra.merged_from` / `extra.merged_into` iz tutar. Eski uygulamadan içe aktarma birleştirilmiş kayıtları yeniden eklemez.
+- Tüm fonksiyonlar `SECURITY INVOKER`: RLS (yalnızca kaydın sahibi) aynen geçerli.

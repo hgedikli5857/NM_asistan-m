@@ -5,11 +5,13 @@ import { supabase, fetchAll } from '../supabase.js';
 import { esc, toast, trError, todayISO } from '../ui.js';
 import {
   STAGES, TEMPS, KINDS, CHANNELS, SOURCES, ACTIVE_STAGES, QUIET_DAYS,
+  QUICK_KINDS, FOLLOW_DAYS, defaultFollowDays, quickChannel,
   stageLabel, addDays, relativeDay, daysBetween, waNumber,
   dueFollowUps, quietHotProspects, filterProspects, countByStage, tagCounts, parseTags,
   readLegacy, mapLegacy
 } from '../kazanim/model.js';
 import { crmSummaryHTML, crmMessages, messagesHTML, crmAutoSync, resultText, crmWaiting } from '../crm/client.js';
+import { groupDuplicates, pickKeeper, crmConflict, bulkPayload, previewTotals, mergedLegacyIds, isCrmLinked } from '../kazanim/mukerrer.js';
 import { LIST_CATEGORIES, LIST_GOALS, categoryLabel, nextGoal, parseBulk, splitNew, contactsToText, spreadFollowUps } from '../kazanim/liste.js';
 
 const TABS = [
@@ -21,14 +23,16 @@ const TABS = [
 const IMPORT_FLAG = 'nmd_legacy_import_done';
 
 let state = { tab: 'bugun', prospects: [], tasks: [], filter: { q: '', temp: '', stage: '', tag: '' },
-  lw: { step: 'tur', cat: 0, draft: {}, pick: null, share: undefined } };
+  lw: { step: 'tur', cat: 0, draft: {}, pick: null, share: undefined },
+  dup: { groups: null, keep: {}, sel: new Set(), show: 50, preview: null, busy: false, error: '' } };
+const DUP_PAGE = 50;
 let el, ctx;
 
 // ====================================================================
 export async function renderKazanim(target, context) {
   el = target; ctx = context;
   const tab = new URLSearchParams(location.hash.split('?')[1] || '').get('tab');
-  if (TABS.some(t => t.id === tab)) state.tab = tab;
+  if (TABS.some(t => t.id === tab) || tab === 'mukerrer') state.tab = tab;
 
   el.innerHTML = `
     <div class="page-head">
@@ -76,6 +80,7 @@ async function reload() {
   state.tasks = t.data.filter(x => !x.done_at || x.due_date === todayISO());
   renderImportBanner();
   draw();
+  loadDups();
 }
 
 function draw() {
@@ -84,6 +89,7 @@ function draw() {
   if (state.tab === 'bugun') body.innerHTML = viewToday();
   else if (state.tab === 'adaylar') body.innerHTML = viewList();
   else if (state.tab === 'liste') { body.innerHTML = viewListWork(); lwPreview(); }
+  else if (state.tab === 'mukerrer') body.innerHTML = viewDups();
   else body.innerHTML = viewFunnel();
 }
 
@@ -187,6 +193,7 @@ function viewList() {
       <button class="chip" data-tag="" aria-pressed="${!f.tag}">Hepsi</button>
       ${tags.map(([t, n]) => `<button class="chip tag" data-tag="${esc(t)}" aria-pressed="${f.tag === t}">${t === '!' ? '<i class="ti ti-alert-circle" aria-hidden="true"></i> ! işaretli' : esc(t)} <span class="cnt">${n}</span></button>`).join('')}
     </div>` : ''}
+    ${dupBanner()}
     <p class="small muted" id="k-count">${list.length} aday</p>
     <div class="p-list card" id="k-list" style="padding:6px 0">
       ${list.length ? list.map(p => row(p)).join('') : '<p class="muted" style="padding:16px">Bu filtreye uyan aday yok.</p>'}
@@ -212,7 +219,7 @@ function row(p, note = '') {
     <span class="p-actions">
       ${wa ? `<a class="icon-btn" ${waAttrs(wa)} aria-label="${esc(p.full_name)} WhatsApp"><i class="ti ti-brand-whatsapp" aria-hidden="true"></i></a>` : ''}
       ${p.phone ? `<a class="icon-btn" href="tel:${esc(p.phone.replace(/\s/g, ''))}" aria-label="${esc(p.full_name)} ara"><i class="ti ti-phone" aria-hidden="true"></i></a>` : ''}
-      <button class="icon-btn" data-act="log" data-id="${p.id}" aria-label="${esc(p.full_name)} temas kaydet"><i class="ti ti-message-plus" aria-hidden="true"></i></button>
+      <button class="btn-talk" data-act="talk" data-id="${p.id}" aria-label="${esc(p.full_name)} ile konuştum"><i class="ti ti-message-check" aria-hidden="true"></i><span>Konuştum</span></button>
     </span>
   </div>`;
 }
@@ -328,6 +335,7 @@ async function detailDialog(id) {
     </header>
     <div class="sheet-body">
       <div class="quick">
+        <button class="btn btn-gold" data-act="talk" data-id="${p.id}" data-from="detail"><i class="ti ti-message-check" aria-hidden="true"></i> Konuştum</button>
         ${wa ? `<a class="btn btn-ghost" ${waAttrs(wa)}><i class="ti ti-brand-whatsapp" aria-hidden="true"></i> WhatsApp</a>` : ''}
         ${p.phone ? `<a class="btn btn-ghost" href="tel:${esc(p.phone.replace(/\s/g, ''))}"><i class="ti ti-phone" aria-hidden="true"></i> Ara</a>` : ''}
         ${p.instagram ? `<a class="btn btn-ghost" href="https://instagram.com/${esc(p.instagram.replace(/^@/, ''))}" target="_blank" rel="noopener"><i class="ti ti-brand-instagram" aria-hidden="true"></i> Instagram</a>` : ''}
@@ -341,7 +349,7 @@ async function detailDialog(id) {
       </div>
 
       <form data-form="log" data-id="${p.id}" class="card log-card" novalidate>
-        <h3>Temas kaydet</h3>
+        <h3>Ayrıntılı kayıt <span class="small muted">(not, sunum…)</span></h3>
         <div class="chips">${Object.entries(KINDS).map(([k, l], i) => `
           <label class="chip"><input type="radio" name="kind" value="${k}" ${i === 0 ? 'checked' : ''}>${l}</label>`).join('')}</div>
         <div class="field" style="margin-top:10px"><label for="l-sum">Ne konuştunuz?</label>
@@ -428,6 +436,16 @@ function onClick(e) {
     case 'close': closeDialog(); break;
     case 'open': detailDialog(id); break;
     case 'log': detailDialog(id).then(() => el.querySelector('#l-sum')?.focus()); break;
+    case 'talk': talkSheet(id, b.dataset.from || 'list'); break;
+    case 'dup-open': openDups(); break;
+    case 'dup-back': state.tab = 'adaylar'; history.replaceState(null, '', '#/kazanim?tab=adaylar'); draw(); break;
+    case 'dup-all': state.dup.sel = new Set((state.dup.groups || []).map(g => g.key)); state.dup.preview = null; draw(); break;
+    case 'dup-none': state.dup.sel = new Set(); state.dup.preview = null; draw(); break;
+    case 'dup-more': state.dup.show += DUP_PAGE; draw(); break;
+    case 'dup-preview': dupPreview(); break;
+    case 'dup-one': dupPreview(b.dataset.key); break;
+    case 'dup-cancel': state.dup.preview = null; draw(); break;
+    case 'dup-confirm': dupConfirm(b); break;
     case 'edit': formDialog(state.prospects.find(p => p.id === id)); break;
     case 'stage': case 'advance': changeStage(id, b.dataset.to, b.dataset.act === 'stage'); break;
     case 'delete': confirmDelete(b, id); break;
@@ -447,6 +465,14 @@ function onClick(e) {
 }
 
 function onChange(e) {
+  const tf = e.target.closest?.('form[data-form="talk"]');
+  if (tf) { talkChange(tf, e.target); return; }
+  if (e.target.dataset.dupSel !== undefined) {
+    const key = e.target.dataset.dupSel;
+    if (e.target.checked) state.dup.sel.add(key); else state.dup.sel.delete(key);
+    state.dup.preview = null; dupBar(); return;
+  }
+  if (e.target.dataset.dupKeep !== undefined) { state.dup.keep[e.target.dataset.dupKeep] = e.target.value; state.dup.preview = null; dupBar(); return; }
   if (e.target.id === 'k-stage') { state.filter.stage = e.target.value; draw(); }
   if (e.target.dataset.pick20) { lwPick(e.target); return; }
   if (e.target.id === 'lw-bulk-cat') { lwKeep(); return; }
@@ -473,6 +499,7 @@ async function onSubmit(e) {
   try {
     if (kind === 'prospect') await saveProspect(form);
     else if (kind === 'log') await saveLog(form);
+    else if (kind === 'talk') await saveTalk(form);
     else if (kind === 'task') await addTask(form);
   } finally {
     if (btn.isConnected) btn.disabled = false;
@@ -533,19 +560,243 @@ async function saveLog(form) {
   if (kind === 'not' && !summary) { err.textContent = 'Not için bir şey yaz.'; return; }
   err.textContent = '';
 
-  const { error } = await supabase.from('interactions').insert({ org_id: ctx.org.id, prospect_id: id, kind, summary: summary || null });
+  // Etkileşim + son temas + sonraki takip + aşama tek işlemde (aşama geçmişini trigger yazar)
+  const { data, error } = await supabase.rpc('log_contact', {
+    p_prospect: id, p_kind: kind, p_channel: null, p_summary: summary || null, p_follow_days: next ? +next : null
+  });
   if (error) { err.textContent = trError(error); return; }
-
-  const p = state.prospects.find(x => x.id === id);
-  const patch = { next_follow_up_at: next ? addDays(+next).toISOString() : null };
-  if (kind !== 'not' && p.stage === 'liste') patch.stage = 'temas';
-  if (kind === 'sunum' && ['liste', 'temas', 'davet'].includes(p.stage)) patch.stage = 'sunum';
-  const { data, error: e2 } = await supabase.from('prospects').update(patch).eq('id', id).select().single();
-  if (e2) { err.textContent = trError(e2); return; }
   state.prospects = state.prospects.map(x => (x.id === id ? data : x));
   draw();
   await detailDialog(id);
   toast(next ? `Kaydedildi. Takip: ${relativeDay(data.next_follow_up_at)}.` : 'Temas kaydedildi.');
+}
+
+// ====================================================================
+// "Konuştum": tek elle, birkaç dokunuşla etkileşim kaydı
+function followHint(days) {
+  return `Takip: <b>${esc(relativeDay(addDays(days)))}</b>`;
+}
+
+function talkSheet(id, from = 'list') {
+  const p = state.prospects.find(x => x.id === id);
+  if (!p) return;
+  const ch = quickChannel(p.channel, !!p.phone);
+  const kind = QUICK_KINDS[0].id;
+  const days = defaultFollowDays(kind);
+  openDialog(`<form data-form="talk" data-id="${p.id}" data-from="${from}" class="talk" novalidate>
+    <header class="sheet-head">
+      <div><h2 id="k-dialog-title">Konuştum</h2>
+        <p class="small muted" style="margin:2px 0 0">${esc(p.full_name)} · ${esc(stageLabel(p.stage))}</p></div>
+      <button type="button" class="icon-btn" data-act="${from === 'detail' ? 'open' : 'close'}" data-id="${p.id}" aria-label="Kapat"><i class="ti ti-x" aria-hidden="true"></i></button>
+    </header>
+    <div class="sheet-body">
+      <fieldset class="talk-group"><legend>Ne oldu?</legend>
+        <div class="talk-kinds">${QUICK_KINDS.map(k => `<label class="chip big"><input type="radio" name="kind" value="${k.id}" ${k.id === kind ? 'checked' : ''}><i class="ti ${k.icon}" aria-hidden="true"></i>${esc(k.label)}</label>`).join('')}</div>
+      </fieldset>
+      <fieldset class="talk-group"><legend>Kanal</legend>
+        <div class="chips talk-scroll">${ch.options.map(c => `<label class="chip"><input type="radio" name="channel" value="${esc(c)}" ${c === ch.selected ? 'checked' : ''}>${esc(c)}</label>`).join('')}</div>
+      </fieldset>
+      <div class="field"><label for="t-sum">Kısa özet <span class="small muted">(isteğe bağlı)</span></label>
+        <input id="t-sum" name="summary" maxlength="200" autocomplete="off" enterkeyhint="done" placeholder="Ör. Fiyat sordu, hafta sonu dönecek"></div>
+      <fieldset class="talk-group"><legend>Sonraki takip</legend>
+        <div class="talk-follow">${FOLLOW_DAYS.map(d => `<label class="chip big"><input type="radio" name="follow" value="${d}" ${d === days ? 'checked' : ''}>${d} gün</label>`).join('')}</div>
+        <p class="small muted" data-follow-hint>${followHint(days)}</p>
+      </fieldset>
+      ${p.stage === 'liste' ? '<p class="small muted"><i class="ti ti-arrow-right" aria-hidden="true"></i> Kaydedince aşaması <b>Temas</b> olur.</p>' : ''}
+      <p class="error" id="t-error" role="alert"></p>
+    </div>
+    <footer class="sheet-foot talk-foot">
+      <button class="btn btn-gold btn-block" type="submit"><i class="ti ti-check" aria-hidden="true"></i> Kaydet</button>
+    </footer>
+  </form>`);
+}
+
+// Tür değişince takip günü türün varsayılanına geçer; kullanıcı takip chip'ine dokunduysa onun seçimi kalır
+function talkChange(form, target) {
+  if (target.name === 'kind' && !form.dataset.followTouched) {
+    const r = form.querySelector(`[name="follow"][value="${defaultFollowDays(target.value)}"]`);
+    if (r) r.checked = true;
+  }
+  if (target.name === 'follow') form.dataset.followTouched = '1';
+  const d = +form.querySelector('[name="follow"]:checked')?.value;
+  const hint = form.querySelector('[data-follow-hint]');
+  if (hint && d) hint.innerHTML = followHint(d);
+}
+
+async function saveTalk(form) {
+  const id = form.dataset.id;
+  const err = form.querySelector('#t-error');
+  const kind = form.querySelector('[name="kind"]:checked')?.value || QUICK_KINDS[0].id;
+  const channel = form.querySelector('[name="channel"]:checked')?.value || null;
+  const follow = +form.querySelector('[name="follow"]:checked')?.value || defaultFollowDays(kind);
+  const summary = form.elements.namedItem('summary').value.trim();
+  err.textContent = '';
+  const before = state.prospects.find(x => x.id === id);
+  const { data, error } = await supabase.rpc('log_contact', {
+    p_prospect: id, p_kind: kind, p_channel: channel, p_summary: summary || null, p_follow_days: follow
+  });
+  if (error) { err.textContent = trError(error); return; }
+  state.prospects = state.prospects.map(x => (x.id === id ? data : x));
+  draw();
+  if (form.dataset.from === 'detail') await detailDialog(id); else closeDialog();
+  const moved = before && before.stage !== data.stage ? ` · ${stageLabel(data.stage)} aşamasına geçti` : '';
+  toast(`${data.full_name}: kaydedildi${moved} · Takip ${relativeDay(data.next_follow_up_at)}.`);
+}
+
+// ====================================================================
+// Mükerrer kayıtlar: grupla → ana kaydı seç → önizle → onayla
+async function loadDups() {
+  const rows = [];
+  for (let from = 0; from < 20000; from += 1000) {
+    const { data, error } = await supabase.rpc('duplicate_groups').range(from, from + 999);
+    if (error) { state.dup.error = trError(error); return; }
+    rows.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  const byId = new Map(state.prospects.map(p => [p.id, p]));
+  const groups = groupDuplicates(rows).filter(g => g.items.every(r => byId.has(r.prospect_id)));
+  const keep = {}, sel = new Set();
+  for (const g of groups) {
+    const prev = state.dup.keep[g.key];
+    keep[g.key] = prev && g.items.some(r => r.prospect_id === prev) ? prev : pickKeeper(g.items, byId);
+    sel.add(g.key);
+  }
+  state.dup = { ...state.dup, groups, keep, sel, preview: null, error: '' };
+  if (el?.isConnected && (state.tab === 'mukerrer' || state.tab === 'adaylar')) draw();
+}
+
+function dupBanner() {
+  const n = state.dup.groups?.length || 0;
+  if (!n) return '';
+  return `<div class="card dup-banner">
+    <i class="ti ti-copy" aria-hidden="true"></i>
+    <div><strong>${n} olası mükerrer kayıt grubu</strong><div class="small muted">Aynı isim ve telefonla birden fazla kayıt var.</div></div>
+    <button class="btn btn-ghost" data-act="dup-open">İncele</button>
+  </div>`;
+}
+
+function openDups() {
+  state.tab = 'mukerrer';
+  history.replaceState(null, '', '#/kazanim?tab=mukerrer');
+  draw();
+}
+
+const fmtDate = iso => (iso ? new Date(iso).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+
+function viewDups() {
+  const d = state.dup;
+  const head = `<div class="dup-head">
+    <button class="btn btn-ghost" data-act="dup-back"><i class="ti ti-arrow-left" aria-hidden="true"></i> Adaylar</button>
+    <h2 style="margin:0">Mükerrer kayıtlar</h2></div>`;
+  if (d.error) return `${head}<p class="error">${esc(d.error)}</p>`;
+  if (!d.groups) return `${head}<div class="card empty"><p class="muted">Yükleniyor…</p></div>`;
+  if (!d.groups.length) return `${head}<div class="card empty"><i class="ti ti-circle-check" aria-hidden="true"></i><h2>Mükerrer kayıt yok</h2><p class="muted">Aynı isim ve telefonla birden fazla aday bulunmadı.</p></div>`;
+  const byId = new Map(state.prospects.map(p => [p.id, p]));
+  return `${head}
+    <p class="small muted">Eşleştirme: isim (küçük harf, boşluksuz) + telefon (yalnızca rakam). Her grupta <b>tutulacak kaydı</b> seç.
+      Diğerlerinin notları, ilgi alanları ve etiketleri ana kayda eklenir; görüşme, randevu, görev ve KVKK kayıtları ana kayda taşınır.
+      Diğer kayıtlar <b>silinmez</b>, pasifleşir.</p>
+    ${d.preview ? previewHTML(d.preview) : ''}
+    <div class="dup-bar card" id="dup-bar">${dupBarHTML()}</div>
+    <div class="dup-list">${d.groups.slice(0, d.show).map((g, i) => groupHTML(g, i, byId)).join('')}</div>
+    ${d.groups.length > d.show ? `<p style="text-align:center"><button class="btn btn-ghost" data-act="dup-more">Daha fazla göster (${d.groups.length - d.show})</button></p>` : ''}`;
+}
+
+function dupBarHTML() {
+  const d = state.dup;
+  return `<span class="small"><b>${d.sel.size}</b> / ${d.groups.length} grup seçili</span>
+    <button class="btn btn-ghost sm" data-act="dup-all">Tümünü seç</button>
+    <button class="btn btn-ghost sm" data-act="dup-none">Hiçbiri</button>
+    <button class="btn btn-gold" data-act="dup-preview" ${d.sel.size && !d.busy ? '' : 'disabled'}><i class="ti ti-eye" aria-hidden="true"></i> Önizle</button>`;
+}
+function dupBar() {
+  const bar = el.querySelector('#dup-bar');
+  if (bar) bar.innerHTML = dupBarHTML();
+  el.querySelector('.dup-preview')?.remove(); // seçim değişti: önizleme geçersiz
+}
+
+function groupHTML(g, i, byId) {
+  const first = byId.get(g.items[0].prospect_id) || {};
+  const keep = state.dup.keep[g.key];
+  const key = esc(g.key);
+  return `<section class="card dup-group">
+    <header>
+      <label class="check"><input type="checkbox" data-dup-sel="${key}" ${state.dup.sel.has(g.key) ? 'checked' : ''}> <strong>${esc(first.full_name)}</strong></label>
+      <span class="small muted">${esc(first.phone || '')} · ${g.items.length} kayıt</span>
+    </header>
+    ${crmConflict(g.items, byId) ? '<p class="small warn-text"><i class="ti ti-alert-triangle" aria-hidden="true"></i> Bu gruptaki birden fazla kayıt WhatsApp bota bağlı; yalnızca tutulan kaydın bağlantısı kalır.</p>' : ''}
+    ${g.items.map(r => {
+      const p = byId.get(r.prospect_id) || {};
+      const links = [r.n_interactions && `${r.n_interactions} görüşme`, r.n_appointments && `${r.n_appointments} randevu`, r.n_tasks && `${r.n_tasks} görev`, r.n_consents && 'KVKK'].filter(Boolean);
+      return `<label class="dup-item">
+        <input type="radio" name="keep-${i}" data-dup-keep="${key}" value="${r.prospect_id}" ${r.prospect_id === keep ? 'checked' : ''}>
+        <span class="dup-body">
+          <span class="p-meta">
+            <span class="badge">${esc(stageLabel(p.stage))}</span>
+            ${isCrmLinked(p) ? '<span class="badge ok">WhatsApp bot</span>' : ''}
+            ${(p.tags || []).map(t => `<span class="badge gold">${esc(t)}</span>`).join('')}
+            <span class="small muted">Eklendi: ${esc(fmtDate(p.created_at))}</span>
+          </span>
+          ${p.notes ? `<span class="small dup-notes">${esc(p.notes.slice(0, 140))}${p.notes.length > 140 ? '…' : ''}</span>` : ''}
+          ${p.interests ? `<span class="small muted">İlgi: ${esc(p.interests)}</span>` : ''}
+          <span class="small muted">${links.length ? esc(links.join(' · ')) : 'Bağlı kayıt yok'}</span>
+        </span>
+        <span class="dup-keep-tag">Tutulacak</span>
+      </label>`;
+    }).join('')}
+    <div class="quick" style="justify-content:flex-end"><button class="btn btn-ghost sm" data-act="dup-one" data-key="${key}">Yalnızca bu grubu birleştir</button></div>
+  </section>`;
+}
+
+function previewHTML(pv) {
+  const t = previewTotals(pv.results);
+  const sample = pv.results.slice(0, 5);
+  return `<section class="card dup-preview" aria-live="polite">
+    <h3 style="margin-top:0"><i class="ti ti-eye" aria-hidden="true"></i> Önizleme: henüz hiçbir şey değişmedi</h3>
+    <ul class="dup-totals">
+      <li><b>${t.groups}</b> grup birleşecek</li>
+      <li><b>${t.records}</b> kayıt pasifleşecek (silinmez)</li>
+      <li><b>${t.interactions}</b> görüşme, <b>${t.appointments}</b> randevu, <b>${t.tasks}</b> görev, <b>${t.consents}</b> KVKK kaydı ana kayda taşınacak</li>
+      ${t.crmMoved ? `<li><b>${t.crmMoved}</b> kaydın WhatsApp bot bağlantısı ana kayda taşınacak</li>` : ''}
+    </ul>
+    <h4>Örnek sonuçlar${pv.results.length > sample.length ? ` (ilk ${sample.length})` : ''}</h4>
+    <ol class="dup-sample">${sample.map(r => `<li><strong>${esc(r.full_name)}</strong>
+      ${r.tags?.length ? `<span class="small"> · Etiketler: ${esc(r.tags.join(', '))}</span>` : ''}
+      ${r.interests ? `<div class="small muted">İlgi: ${esc(r.interests)}</div>` : ''}
+      ${r.notes ? `<div class="small muted dup-notes">Not: ${esc(r.notes)}</div>` : ''}</li>`).join('')}</ol>
+    <p class="small muted">Pasif kayıtlar veritabanında durur; gerekirse geri alınabilir.</p>
+    <div class="quick">
+      <button class="btn btn-gold" data-act="dup-confirm"><i class="ti ti-git-merge" aria-hidden="true"></i> Onayla ve ${t.groups} grubu birleştir</button>
+      <button class="btn btn-ghost" data-act="dup-cancel">Vazgeç</button>
+    </div>
+  </section>`;
+}
+
+async function dupPreview(onlyKey) {
+  const d = state.dup;
+  const payload = bulkPayload(d.groups, d.keep, onlyKey ? new Set([onlyKey]) : d.sel);
+  if (!payload.length) return;
+  d.busy = true; dupBar();
+  const { data, error } = await supabase.rpc('merge_prospects_bulk', { p_groups: payload, p_dry_run: true });
+  d.busy = false;
+  if (error) { toast(trError(error)); draw(); return; }
+  d.preview = { payload, results: data || [] };
+  draw();
+  el.querySelector('.dup-preview')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+async function dupConfirm(btn) {
+  const pv = state.dup.preview;
+  if (!pv) return;
+  btn.disabled = true; btn.textContent = 'Birleştiriliyor…';
+  // Önizlenen girdinin aynısı gönderilir; tek işlem: biri hata verirse hiçbiri uygulanmaz
+  const { data, error } = await supabase.rpc('merge_prospects_bulk', { p_groups: pv.payload, p_dry_run: false });
+  if (error) { toast(trError(error)); btn.disabled = false; btn.textContent = 'Tekrar dene'; return; }
+  const t = previewTotals(data || []);
+  state.dup.preview = null;
+  state.dup.groups = null;
+  await reload();
+  toast(`${t.groups} grup birleştirildi; ${t.records} kayıt pasifleşti.`);
 }
 
 async function changeStage(id, to, reopen) {
@@ -606,7 +857,8 @@ function renderImportBanner() {
   const box = el.querySelector('#k-import');
   if (!box) return;
   const legacy = readLegacy(localStorage);
-  const imported = new Set(state.prospects.map(p => p.legacy_id).filter(Boolean));
+  // Birleştirilip pasifleşen kayıtların eski kimlikleri de "aktarıldı" sayılır (yeniden eklenmesin)
+  const imported = new Set([...state.prospects.map(p => p.legacy_id).filter(Boolean), ...mergedLegacyIds(state.prospects)]);
   const pending = legacy.filter(p => !imported.has(String(p.id ?? `${p.isim}-${p.tarih}`)));
   if (!pending.length || localStorage.getItem(IMPORT_FLAG) === 'hidden') { box.innerHTML = ''; return; }
   box.innerHTML = `<div class="card import-card">
@@ -622,7 +874,8 @@ function renderImportBanner() {
 async function runImport(btn) {
   btn.disabled = true;
   btn.textContent = 'Aktarılıyor…';
-  const imported = new Set(state.prospects.map(p => p.legacy_id).filter(Boolean));
+  // Birleştirilip pasifleşen kayıtların eski kimlikleri de "aktarıldı" sayılır (yeniden eklenmesin)
+  const imported = new Set([...state.prospects.map(p => p.legacy_id).filter(Boolean), ...mergedLegacyIds(state.prospects)]);
   const rows = readLegacy(localStorage).map(p => mapLegacy(p, ctx.org.id)).filter(r => !imported.has(r.legacy_id));
   // Aynı eski id iki kez varsa birini al
   const unique = [...new Map(rows.map(r => [r.legacy_id, r])).values()];
