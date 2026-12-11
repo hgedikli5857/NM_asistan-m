@@ -199,7 +199,7 @@ function infoHTML(x) {
       <dt>Durum</dt><dd>${esc(NODE_STATUS[x.status] || x.status)}</dd>
       <dt>Telefon</dt><dd>${esc(x.phone || '—')}</dd>
       <dt>Katılım</dt><dd>${x.joined_on ? esc(new Date(x.joined_on).toLocaleDateString('tr-TR')) : '—'}</dd>
-      <dt>Uygulamada</dt><dd>${x.member_user_id ? `Evet, ekip üyesi${x.member_user_id !== ctx.user.id ? ` <button class="btn btn-ghost sm" data-bn="unlink" data-id="${esc(x.id)}">Eşleşmeyi kaldır</button>` : ''}` : 'Hayır (elle eklendi)'}</dd>
+      <dt>Uygulamada</dt><dd>${x.member_user_id ? `Evet, ekip üyesi · <a href="#/profil/${esc(x.member_user_id)}">Profili aç</a>${x.member_user_id !== ctx.user.id ? ` <button class="btn btn-ghost sm" data-bn="unlink" data-id="${esc(x.id)}">Eşleşmeyi kaldır</button>` : ''}` : 'Hayır (elle eklendi)'}</dd>
       <dt>Doğrudan alt</dt><dd>${kids.length ? kids.map(k => `<button class="chip" data-bn="open" data-id="${esc(k.id)}">${esc(k.full_name)}</button>`).join(' ') : '—'}</dd></dl>
     ${memberStats(x)}${inviteBox(x)}${linkBox(x)}
     <div class="bt-acts"><button class="btn btn-primary" data-bn="edit" data-id="${esc(x.id)}"><i class="ti ti-edit" aria-hidden="true"></i> Düzenle</button>

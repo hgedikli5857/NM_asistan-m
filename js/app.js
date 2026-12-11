@@ -14,6 +14,8 @@ import { renderAkademi } from './views/akademi.js';
 import { renderPazarlama } from './views/pazarlama.js';
 import { renderAjanda } from './views/ajanda.js';
 import { renderKoc } from './views/koc.js';
+import { renderProfil } from './views/profil.js';
+import { avatarHtml } from './profil/avatar.js';
 import { renderDavet, inviteCodeFromHash, PENDING_INVITE } from './views/davet.js';
 
 const root = document.getElementById('app');
@@ -70,8 +72,9 @@ function renderShell() {
             <i class="ti ${n.icon}" aria-hidden="true"></i><span class="lbl">${esc(n.title)}</span><span class="lbl-s" aria-hidden="true">${esc(n.short || n.title)}</span></a>`).join('')}
         </nav>
         <div class="spacer"></div>
-        <div class="user"><div class="name">${esc(name)}</div>
-          <div>${esc(ctx.profile?.career_level || '')} · ${esc(roleName(ctx.membership?.role))}</div></div>
+        <a class="user user-link" href="#/profil" data-route="profil" title="Profilim">${avatarHtml(name, ctx.profile?.avatar_path, 'user-av')}
+          <div><div class="name">${esc(name)}</div>
+          <div>${esc(ctx.profile?.career_level || '')} · ${esc(roleName(ctx.membership?.role))}</div></div></a>
       </aside>
 
       <header class="topbar">
@@ -92,6 +95,7 @@ function renderShell() {
         <div class="sheet-head"><h2>Menü</h2>
           <button type="button" class="icon-btn" data-close-menu aria-label="Kapat"><i class="ti ti-x" aria-hidden="true"></i></button></div>
         <nav class="sheet-body menu-grid">
+          <a href="#/profil" data-route="profil"><i class="ti ti-user-circle" aria-hidden="true"></i><span>Profilim</span></a>
           ${NAV.map(n => `<a href="#/${n.id}" data-route="${n.id}"><i class="ti ${n.icon}" aria-hidden="true"></i><span>${esc(n.title)}</span></a>`).join('')}
         </nav>
       </dialog>
@@ -135,6 +139,7 @@ async function route() {
 
   try {
     if (base === 'davet') await renderDavet(page, ctx, id.split('/')[1] || '');
+    else if (base === 'profil') await renderProfil(page, ctx, id.split('/')[1] || '');
     else if (ROUTES[base]) await ROUTES[base](page);
     else renderUnit(page, base);
   } catch (err) {

@@ -7,6 +7,7 @@ import { categoryLabel } from '../kazanim/liste.js';
 import { buildTree } from '../ekip/tree.js';
 import { pickerHTML, bindPicker } from '../ui/picker.js';
 import { mountBinary } from './binary.js';
+import { avatarHtml } from '../profil/avatar.js';
 
 const KINDS = { sunum: 'Sunum', birebir: 'Birebir görüşme', egitim: 'Eğitim', etkinlik: 'Etkinlik', diger: 'Diğer' };
 const STATUS = { planli: 'Planlı', yapildi: 'Yapıldı', gelmedi: 'Gelmedi', iptal: 'İptal' };
@@ -60,6 +61,10 @@ async function load() {
   ]);
   for (const r of [team, appts, prospects, invites]) if (r.error) throw r.error;
   s.team = team.data;
+  // Profil resimleri (aynı ekipteki profiller okunabilir)
+  const ids = s.team.map(m => m.user_id);
+  const av = ids.length ? await supabase.from('profiles').select('id, avatar_path').in('id', ids).not('avatar_path', 'is', null) : { data: [] };
+  s.avatars = new Map((av.data || []).map(x => [x.id, x.avatar_path]));
   // Liste çalışmasını benimle paylaşan üyeler (yalnızca sponsoru ve ekip liderleri görür)
   s.shared = new Map((shared.data || []).map(x => [x.user_id, x]));
   // Kendi randevularım + üyesi olduğum tüm ekiplerin (sponsorumun ekibi dahil) ortak etkinlikleri
@@ -111,8 +116,8 @@ function viewTeam() {
         const [label, cls] = MEMBER_STATUS[m.status] || ['', ''];
         const me = m.user_id === ctx.user.id;
         return `<article class="card member">
-          <header><span class="avatar" aria-hidden="true">${esc(initials(m.full_name))}</span>
-            <div><h3>${esc(m.full_name || 'İsimsiz')}${me ? ' <span class="small muted">(sen)</span>' : ''}</h3>
+          <header><a href="#/profil/${m.user_id}" class="member-av" aria-label="${esc(m.full_name || 'İsimsiz')} profili">${avatarHtml(m.full_name, s.avatars?.get(m.user_id), 'avatar')}</a>
+            <div><h3><a href="#/profil/${m.user_id}" class="member-link">${esc(m.full_name || 'İsimsiz')}</a>${me ? ' <span class="small muted">(sen)</span>' : ''}</h3>
               <span class="badge">${esc(roleName(m.role))}</span> <span class="badge ${cls}">${label}</span></div></header>
           <p class="small muted">${m.career_level ? esc(m.career_level) + ' · ' : ''}Katılım: ${esc(new Date(m.joined_at).toLocaleDateString('tr-TR'))}
             ${m.sponsor_user_id ? ' · Sponsor: ' + esc(nameOf(m.sponsor_user_id)) : ''}</p>

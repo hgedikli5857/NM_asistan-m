@@ -16,6 +16,7 @@ export function renderSettings(el, ctx, { recovery = false } = {}) {
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
       <form class="card" id="profile-form" novalidate>
         <h2>Profil</h2>
+        <p class="small muted">Resim, biyografi, hedefler ve hayaller için <a href="#/profil">profil sayfana</a> git.</p>
         <div class="field"><label for="p-name">Ad soyad</label>
           <input id="p-name" name="full_name" value="${esc(p.full_name)}" required></div>
         <div class="field"><label for="p-phone">Telefon</label>
