@@ -18,6 +18,8 @@ export async function renderDavet(el, ctx, code) {
     return;
   }
   if (info.already_member) {
+    // Zaten ekipteyse de çağrılır: karttan gönderilmiş davetse ağaçtaki kartı bu kişiye bağlar (tekrar üyelik açmaz)
+    supabase.rpc('accept_invitation', { p_code: code }).then(() => {}, () => {});
     el.innerHTML = box('ti-users', `Zaten ${esc(info.org_name)} ekibindesin`, '', `<button class="btn btn-primary" id="go">Ekibe geç</button>`);
     el.querySelector('#go').addEventListener('click', () => switchTo(code));
     return;

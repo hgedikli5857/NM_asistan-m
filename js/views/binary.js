@@ -2,6 +2,7 @@
 // Veriler yalnızca bu kullanıcıya görünür (binary_nodes / binary_notes, RLS).
 import { supabase } from '../supabase.js';
 import { esc, toast, trError } from '../ui.js';
+import { waAttrs } from '../wa.js';
 import { aiChat, aiAvailable } from '../ai/client.js';
 import { TIERS, SIDES, NODE_STATUS, tierOf, nextTier, estBonus, rootOf, childrenOf, descendants,
   legCount, legMembers, suggestSide, pathTo, wouldCycle, unplaced, suggestSlot, aiContext,
@@ -31,7 +32,7 @@ let el, ctx, team, b, tick;
 
 export async function mountBinary(target, context, teamList) {
   el = target; ctx = context; team = teamList || [];
-  b = { nodes: [], notes: new Map(), open: new Set(), zoom: 1, cur: null, tab: 'info', busy: false, ai: null };
+  b = { nodes: [], notes: new Map(), open: new Set(), zoom: 1, cur: null, tab: 'info', busy: false, ai: null, invites: new Map() };
   el.innerHTML = '<div class="card empty"><p class="muted">Ağaç yükleniyor…</p></div>';
   const error = await fetchNodes();
   if (error) { el.innerHTML = `<div class="card empty"><p>${esc(trError(error))}</p></div>`; return; }
@@ -41,11 +42,22 @@ export async function mountBinary(target, context, teamList) {
 }
 
 async function fetchNodes() {
-  const { data, error } = await supabase.from('binary_nodes').select('*')
-    .eq('org_id', ctx.org.id).eq('owner_id', ctx.user.id).order('created_at');
+  const [{ data, error }, inv] = await Promise.all([
+    supabase.from('binary_nodes').select('*').eq('org_id', ctx.org.id).eq('owner_id', ctx.user.id).order('created_at'),
+    isLead() ? supabase.from('invitations').select('id, code, uses, max_uses, expires_at, revoked, binary_node_id')
+      .eq('org_id', ctx.org.id).eq('created_by', ctx.user.id).not('binary_node_id', 'is', null).order('created_at', { ascending: false })
+      : Promise.resolve({ data: [] })
+  ]);
   if (!error) b.nodes = data;
+  b.invites = new Map();
+  for (const i of inv.data || []) if (!b.invites.has(i.binary_node_id) && inviteOpen(i)) b.invites.set(i.binary_node_id, i);
   return error;
 }
+const isLead = () => ['owner', 'leader'].includes(ctx.membership?.role);
+const inviteOpen = i => !i.revoked && i.uses < i.max_uses && new Date(i.expires_at) > new Date();
+const inviteUrl = code => `${location.origin}${location.pathname}#/davet/${code}`;
+const inviteText = (x, code) => `Merhaba ${String(x.full_name || '').split(' ')[0]}, ekibimizin çalışma uygulaması NM Departmanı'na seni davet ediyorum. `
+  + `Eğitimler, takip araçları ve ekip programı burada. Bu linkten katılabilirsin: ${inviteUrl(code)}`;
 const period = () => rootOf(b.nodes)?.active_period || 30;
 
 // ====================================================================
@@ -189,7 +201,7 @@ function infoHTML(x) {
       <dt>Katılım</dt><dd>${x.joined_on ? esc(new Date(x.joined_on).toLocaleDateString('tr-TR')) : '—'}</dd>
       <dt>Uygulamada</dt><dd>${x.member_user_id ? `Evet, ekip üyesi${x.member_user_id !== ctx.user.id ? ` <button class="btn btn-ghost sm" data-bn="unlink" data-id="${esc(x.id)}">Eşleşmeyi kaldır</button>` : ''}` : 'Hayır (elle eklendi)'}</dd>
       <dt>Doğrudan alt</dt><dd>${kids.length ? kids.map(k => `<button class="chip" data-bn="open" data-id="${esc(k.id)}">${esc(k.full_name)}</button>`).join(' ') : '—'}</dd></dl>
-    ${memberStats(x)}${linkBox(x)}
+    ${memberStats(x)}${inviteBox(x)}${linkBox(x)}
     <div class="bt-acts"><button class="btn btn-primary" data-bn="edit" data-id="${esc(x.id)}"><i class="ti ti-edit" aria-hidden="true"></i> Düzenle</button>
       <button class="btn btn-ghost" data-bn="ins" data-mode="ust" data-id="${esc(x.id)}"><i class="ti ti-arrow-bar-to-up" aria-hidden="true"></i> Üstüne ekle</button>
       ${['L', 'R'].map(s => `<button class="btn btn-ghost" data-bn="add" data-parent="${esc(x.id)}" data-side="${s}">+ ${s === 'L' ? 'Sol' : 'Sağ'} kola ekle</button>`
@@ -210,10 +222,34 @@ function memberStats(x) {
 
 // Elle eklenmiş kartı uygulamaya katılmış bir üyeyle eşleştir (en olası isim önce)
 const waitingMembers = () => unplaced(team, b.nodes).filter(m => m.user_id !== ctx.user.id);
+// Karttan davet: link bu karta bağlı; kişi katılınca kart otomatik ona bağlanır
+function inviteBox(x) {
+  if (x.member_user_id || !isLead()) return '';
+  const i = b.invites?.get(x.id);
+  if (!i) return `<div class="bt-invite"><div><i class="ti ti-send" aria-hidden="true"></i> <b>Uygulamaya davet et</b>
+      <span class="small muted">Link bu karta bağlı: ${esc(x.full_name)} katıldığı an ağaçtaki yeri otomatik belli olur.</span></div>
+      <button class="btn btn-gold sm" data-bn="invite" data-id="${esc(x.id)}"><i class="ti ti-link-plus" aria-hidden="true"></i> Davet linki oluştur</button></div>`;
+  return `<div class="bt-invite sent"><div><i class="ti ti-clock" aria-hidden="true"></i> <b>Davet gönderildi, katılım bekleniyor</b>
+      <span class="small muted">Link ${esc(new Date(i.expires_at).toLocaleDateString('tr-TR'))} tarihine kadar geçerli, tek kişilik.</span></div>
+    <div class="bt-invite-acts"><a class="btn btn-ghost sm" ${waAttrs(x.phone || '', inviteText(x, i.code))}><i class="ti ti-brand-whatsapp" aria-hidden="true"></i> WhatsApp${x.phone ? '' : ' (numara seç)'}</a>
+      <button class="btn btn-ghost sm" data-bn="invite-copy" data-id="${esc(x.id)}"><i class="ti ti-copy" aria-hidden="true"></i> Linki kopyala</button>
+      <button class="btn btn-ghost sm" data-bn="invite-cancel" data-id="${esc(x.id)}">İptal et</button></div></div>`;
+}
+
+async function createInvite(id) {
+  const { data, error } = await supabase.from('invitations')
+    .insert({ org_id: ctx.org.id, role: 'member', max_uses: 1, binary_node_id: id }).select().single();
+  if (error) { toast(trError(error)); return; }
+  b.invites.set(id, data); showNode(id, 'info');
+  const x = b.nodes.find(n => n.id === id);
+  try { await navigator.clipboard.writeText(inviteText(x, data.code)); toast('Davet linki hazır ve mesajıyla birlikte kopyalandı. WhatsApp ile gönderebilirsin.'); }
+  catch { toast('Davet linki hazır. WhatsApp düğmesiyle gönderebilirsin.'); }
+}
+
 function linkBox(x) {
   if (x.member_user_id) return '';
   const w = waitingMembers();
-  if (!w.length) return `<p class="small muted bt-linkhint"><i class="ti ti-link" aria-hidden="true"></i> Bu kişiyi uygulamaya davet edersen, katıldığında bu kartla eşleştirebilirsin. Kart onun sayılarıyla birlikte görünür.</p>`;
+  if (!w.length) return '';
   const ranked = [...w].sort((a, b2) => matchCandidates(b2, [x]).length - matchCandidates(a, [x]).length);
   return `<div class="bt-link"><label for="bt-lk"><i class="ti ti-link" aria-hidden="true"></i> Uygulamadaki üyeyle eşleştir</label>
     <div class="bt-link-row"><select id="bt-lk">${ranked.map(m => `<option value="${esc(m.user_id)}">${esc(m.full_name || 'İsimsiz')}${matchCandidates(m, [x]).length ? ' (isim eşleşiyor)' : ''}</option>`).join('')}</select>
@@ -436,6 +472,15 @@ function onClick(e) {
       const s = suggestSlot(b.nodes, m);
       formView(null, { parentId: s.parentId, side: s.side, name: m.full_name || '', career: m.career_level || 'Guest', userId: m.user_id }); break; }
     case 'link': linkNode(id, t.dataset.user); break;
+    case 'invite': createInvite(id); break;
+    case 'invite-copy': { const i = b.invites.get(id), x = b.nodes.find(n => n.id === id); if (!i) return;
+      navigator.clipboard.writeText(inviteText(x, i.code)).then(() => toast('Davet mesajı ve linki kopyalandı.'), () => toast(inviteUrl(i.code))); break; }
+    case 'invite-cancel': confirmThen(t, async () => {
+      const i = b.invites.get(id); if (!i) return;
+      const { error } = await supabase.from('invitations').update({ revoked: true }).eq('id', i.id);
+      if (error) { toast(trError(error)); return; }
+      b.invites.delete(id); showNode(id, 'info'); toast('Davet iptal edildi; link artık çalışmaz.');
+    }); break;
     case 'link-sel': { const u = el.querySelector('#bt-lk')?.value; if (u) linkNode(id, u); break; }
     case 'unlink': confirmThen(t, async () => {
       const { error } = await supabase.from('binary_nodes').update({ member_user_id: null }).eq('id', id);

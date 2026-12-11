@@ -1173,3 +1173,11 @@ dialog.bt-sheet { overflow-x: hidden; }
 .bt-mstats dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); gap: 6px; margin: 6px 0 0; }
 .bt-mstats dt { font-size: .72rem; color: var(--text-muted); }
 .bt-mstats dd { margin: 0; font-weight: 700; }
+
+/* Binary: karttan davet */
+.bt-invite { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 0; padding: 12px;
+  border-radius: 12px; background: color-mix(in srgb, var(--gold-500) 10%, transparent); border: 1px solid color-mix(in srgb, var(--gold-500) 45%, transparent); }
+.bt-invite > div:first-child { flex: 1 1 240px; }
+.bt-invite .small { display: block; margin-top: 2px; }
+.bt-invite.sent { background: var(--surface-2, rgba(0,0,0,.03)); border-color: var(--border); }
+.bt-invite-acts { display: flex; flex-wrap: wrap; gap: 6px; }
