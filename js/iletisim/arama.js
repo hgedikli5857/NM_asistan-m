@@ -107,6 +107,15 @@ export function dailyQuota(people, settings = DEFAULT_SETTINGS) {
   return Math.max(1, Math.ceil(load));
 }
 
+const TEMP_RANK = { sicak: 0, ilik: 1, soguk: 2 };
+// Sıralama: önce takip günü gelenler, sonra süresine oranla en çok geciken, sonra sıcaklık, sonra isim
+function rank(a, b) {
+  return (Number(b.followUp) - Number(a.followUp))
+    || ((b.late + 1) / b.period - (a.late + 1) / a.period)
+    || ((TEMP_RANK[a.p.temperature] ?? 3) - (TEMP_RANK[b.p.temperature] ?? 3))
+    || String(a.p.full_name).localeCompare(String(b.p.full_name), 'tr');
+}
+
 // Bugünün listesi
 //   doneIds: bugün "Aradım" ya da "Ulaşamadım" denen kişiler (listeden çıkar)
 //   calledCount: bugün yapılan arama sayısı (kotadan düşer)
@@ -115,7 +124,6 @@ export function dailyQuota(people, settings = DEFAULT_SETTINGS) {
 // Kota dolunca kalanlar sonraki günlere kayar (toplamBekleyen'de görünür).
 export function todayList(prospects, { settings = DEFAULT_SETTINGS, today = dayStr(), doneIds = new Set(), calledCount = 0 } = {}) {
   const people = prospects.filter(eligible);
-  const tempRank = { sicak: 0, ilik: 1, soguk: 2 };
   const due = [];
   for (const p of people) {
     if (doneIds.has(p.id)) continue;
@@ -123,10 +131,7 @@ export function todayList(prospects, { settings = DEFAULT_SETTINGS, today = dayS
     if (info.due > today) continue;
     due.push({ p, ...info, late: dayDiff(info.due, today) });
   }
-  due.sort((a, b) => (Number(b.followUp) - Number(a.followUp))
-    || ((b.late + 1) / b.period - (a.late + 1) / a.period)
-    || ((tempRank[a.p.temperature] ?? 3) - (tempRank[b.p.temperature] ?? 3))
-    || String(a.p.full_name).localeCompare(String(b.p.full_name), 'tr'));
+  due.sort(rank);
   const quota = dailyQuota(people, settings);
   const left = Math.max(0, quota - calledCount);
   return { list: due.slice(0, left), quota, totalDue: due.length, people: people.length };
@@ -161,3 +166,37 @@ export function lateLabel(late) {
 
 // tel: bağlantısı için numara
 export const telHref = phone => 'tel:' + String(phone || '').replace(/[^\d+]/g, '');
+
+// ---------- Takvim: önümüzdeki günlerin tahmini listesi ----------
+// Bugünün listesindekiler bugün aranmış sayılır ve sıklıklarına göre ileri kayar;
+// sonraki her gün aynı kurallarla (kota, öncelik) seçilir. Arama Takip'teki gibi.
+// Dönen: [{ day: 'YYYY-MM-DD', people: [{ n: ad, t: telefon, f: takip günü mü }] }]
+export function projectDays(prospects, { settings = DEFAULT_SETTINGS, today = dayStr(), doneIds = new Set(), calledCount = 0, days = 14 } = {}) {
+  const first = todayList(prospects, { settings, today, doneIds, calledCount });
+  const quota = first.quota;
+  const inFirst = new Set(first.list.map(x => x.p.id));
+  const sim = prospects.filter(eligible).map(p => {
+    const info = dueInfo(p, settings);
+    if (inFirst.has(p.id)) return { p, freq: info.freq, period: info.freq, followUp: false, due: addDayStr(today, info.freq) };
+    return { p, freq: info.freq, period: info.period, followUp: info.followUp, due: info.due };
+  });
+  const pick = x => ({ n: String(x.p.full_name || '').slice(0, 80), t: String(x.p.phone || '').slice(0, 30), f: !!x.followUp });
+  const out = [{ day: today, people: first.list.map(pick) }];
+  for (let i = 1; i < days; i++) {
+    const g = addDayStr(today, i);
+    const due = sim.filter(x => x.due <= g).map(x => Object.assign(x, { late: dayDiff(x.due, g) }));
+    due.sort(rank);
+    const chosen = due.slice(0, quota);
+    out.push({ day: g, people: chosen.map(pick) });
+    for (const x of chosen) { x.due = addDayStr(g, x.freq); x.period = x.freq; x.followUp = false; }
+  }
+  return out.filter(d => d.people.length);
+}
+
+// Takvim ayarı: açık mı, hatırlatma saati ("HH:MM")
+export const DEFAULT_CAL = { on: true, at: '10:00' };
+export function normalizeCal(c) {
+  const src = c && typeof c === 'object' ? c : {};
+  const at = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(src.at || '')) ? src.at : DEFAULT_CAL.at;
+  return { on: src.on === undefined ? DEFAULT_CAL.on : !!src.on, at };
+}

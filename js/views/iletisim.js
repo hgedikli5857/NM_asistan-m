@@ -12,7 +12,7 @@ import { pickerHTML, bindPicker } from '../ui/picker.js';
 import { SCENARIOS, MAX_TURNS, systemPrompt, feedbackPrompt, apiMessages } from '../iletisim/pratik.js';
 import { aiChat, aiAvailable, extractJSON, ensureShareConsent, prospectBrief, getApiKey, AI_KEY } from '../ai/client.js';
 import { TEMPS, relativeDay } from '../kazanim/model.js';
-import { FREQS, NEXT_OPTIONS, RETRY_DAYS, NO_ANSWER_NOTE, normalizeSettings, freqOf, freqLabel, todayList, nextDays, lateLabel, telHref, dayStr, addDayStr } from '../iletisim/arama.js';
+import { FREQS, NEXT_OPTIONS, RETRY_DAYS, NO_ANSWER_NOTE, normalizeSettings, normalizeCal, projectDays, freqOf, freqLabel, todayList, nextDays, lateLabel, telHref, dayStr, addDayStr } from '../iletisim/arama.js';
 
 const TABS = [
   { id: 'bugun', label: 'Bugün', icon: 'ti-sun' },
@@ -26,7 +26,7 @@ const TABS = [
 export { AI_KEY, getApiKey };
 
 let el, ctx;
-let state = { tab: 'bugun', desk: { status: 'idle', data: null, queue: [], error: '', at: 0, linked: null }, queuePos: -1, prospects: [], mine: [], purpose: '', prospectId: '', text: '', filterPurpose: '', ai: false, reply: { goal: 'auto', hitap: 'siz', sender: 'kisisel', warmOk: false, input: '', conv: null, result: null, approve: null, busy: false, error: '' }, arama: { status: 'idle', error: '', day: '', calls: [], noAnswer: [] } };
+let state = { tab: 'bugun', desk: { status: 'idle', data: null, queue: [], error: '', at: 0, linked: null }, queuePos: -1, prospects: [], mine: [], purpose: '', prospectId: '', text: '', filterPurpose: '', ai: false, reply: { goal: 'auto', hitap: 'siz', sender: 'kisisel', warmOk: false, input: '', conv: null, result: null, approve: null, busy: false, error: '' }, arama: { status: 'idle', error: '', day: '', calls: [], noAnswer: [], cal: { status: '', at: 0, error: '', days: 0 } } };
 
 export async function renderIletisim(target, context) {
   el = target; ctx = context;
@@ -1081,6 +1081,7 @@ async function loadCallsToday() {
     a.status = 'ok'; a.day = dayStr();
     a.calls = (data || []).filter(r => r.kind === 'arama').map(r => ({ id: r.prospect_id, at: r.occurred_at, summary: r.summary }));
     a.noAnswer = (data || []).filter(r => r.kind === 'not' && r.summary === NO_ANSWER_NOTE).map(r => ({ id: r.prospect_id, at: r.occurred_at }));
+    scheduleCalSync();
   }
   if (el?.isConnected && state.tab === 'arama') draw();
 }
@@ -1135,6 +1136,7 @@ function viewCalls() {
   const target = done + plan.list.length;
   const pct = target ? Math.round(done / target * 100) : 0;
   const s = callSettings();
+  const cal = callCal();
   const nameOf = id => state.prospects.find(p => p.id === id)?.full_name || 'Kişi';
   const rest = Math.max(0, plan.totalDue - plan.list.length);
   return `<div class="arama">
@@ -1164,6 +1166,12 @@ function viewCalls() {
         <p class="small muted" style="margin:12px 0 6px">Kişiye özel sıklık seçilmemişse:</p>
         <div class="form-2">${TEMP_CFG.map(x => `<div class="field"><label for="a-s-${x.id}">${esc(x.label)}</label>
           <select id="a-s-${x.id}" name="s_${x.id}">${FREQS.map(g => `<option value="${g}" ${s.siklik[x.id] === g ? 'selected' : ''}>${esc(freqLabel(g))}</option>`).join('')}</select></div>`).join('')}</div>
+        <h3 class="a-cfg-h"><i class="ti ti-calendar-bell" aria-hidden="true"></i> Google Takvim ve hatırlatma</h3>
+        <label class="check"><input type="checkbox" name="cal_on" ${cal.on ? 'checked' : ''}><span>Önümüzdeki 14 günün aranacaklarını takvime ekle</span></label>
+        <div class="field"><label for="a-cal-at">Hatırlatma saati</label>
+          <input id="a-cal-at" name="cal_at" type="time" value="${esc(cal.at)}" style="max-width:140px"></div>
+        <p class="small muted">Her gün "NM Departmanı" takviminde tek etkinlik: "📞 Aranacaklar", içinde isim ve telefonlar. Saatinde telefonuna bildirim gelir. Takvim köprüsünün kurulu olması gerekir (Ayarlar → Google Takvim).
+          <span id="a-cal-status">${calStatusText()}</span></p>
         <p class="small muted">Bu ayarlar bu cihazda saklanır. Pasif aşamadakiler, telefonu olmayanlar ve "!" grupları listeye girmez.</p>
         <button class="btn btn-primary" type="submit">Kaydet</button>
       </form>
@@ -1245,6 +1253,7 @@ async function onFreqChange(target) {
     await saveFreq(id, target.value);
     const p = state.prospects.find(x => x.id === id);
     toast(`${p?.full_name || 'Kişi'}: ${target.value ? freqLabel(+target.value).toLocaleLowerCase('tr-TR') : 'varsayılan sıklık'} aranacak.`);
+    scheduleCalSync();
   } catch (err) { toast(trError(err)); }
   draw();
 }
@@ -1268,6 +1277,7 @@ async function saveCall(form, withNote = true) {
     const extra = state.prospects.find(x => x.id === id)?.extra;
     state.prospects = state.prospects.map(x => (x.id === id ? { ...data, extra: extra ?? data.extra } : x));
     state.arama.calls.push({ id, at: new Date().toISOString(), summary: summary || null });
+    scheduleCalSync();
     el.querySelector('#i-dialog').close();
     draw();
     toast(`${data.full_name}: arama kaydedildi · Sonraki arama ${relativeDay(data.next_follow_up_at)}.`);
@@ -1286,6 +1296,7 @@ async function noAnswer(btn) {
   if (error) { btn.disabled = false; toast(trError(error)); return; }
   state.prospects = state.prospects.map(x => (x.id === id ? data : x));
   state.arama.noAnswer.push({ id, at: new Date().toISOString() });
+  scheduleCalSync();
   draw();
   toast(`${data.full_name}: ${RETRY_DAYS} gün sonra tekrar listede.`);
 }
@@ -1293,9 +1304,12 @@ async function noAnswer(btn) {
 function saveCallSettings(form) {
   const f = n => form.elements.namedItem(n)?.value;
   const s = normalizeSettings({ gunlukMax: f('gunlukMax'), siklik: Object.fromEntries(TEMP_CFG.map(x => [x.id, f('s_' + x.id)])) });
-  try { localStorage.setItem(ARAMA_CFG, JSON.stringify(s)); } catch { /* depolama kapalı */ }
+  const prevCal = callCal();
+  const cal = normalizeCal({ on: !!form.elements.namedItem('cal_on')?.checked, at: f('cal_at') });
+  try { localStorage.setItem(ARAMA_CFG, JSON.stringify(s)); localStorage.setItem(ARAMA_CAL, JSON.stringify(cal)); } catch { /* depolama kapalı */ }
   draw();
   toast('Arama ayarları kaydedildi.');
+  if (cal.on || prevCal.on) syncCalendar();
 }
 
 function messageFromCall(id) {
@@ -1303,4 +1317,42 @@ function messageFromCall(id) {
   state.tab = 'yaz';
   history.replaceState(null, '', '#/iletisim?tab=yaz');
   draw();
+}
+
+// ---------- Google Takvim: önümüzdeki 14 günün aranacakları ----------
+// Plan call_plan tablosuna yazılır; mevcut takvim köprüsü (gcal_feed) 1 dakika içinde
+// "NM Departmanı" takvimine her güne tek etkinlik olarak koyar ve hatırlatma kurar.
+const ARAMA_CAL = 'nmd_arama_takvim';
+let calTimer = null;
+
+function callCal() {
+  try { return normalizeCal(JSON.parse(localStorage.getItem(ARAMA_CAL) || 'null')); }
+  catch { return normalizeCal(null); }
+}
+
+function calStatusText() {
+  const c = state.arama.cal;
+  if (c.status === 'ok') return `<br><i class="ti ti-check" aria-hidden="true"></i> Takvim güncellendi · ${esc(new Date(c.at).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }))} · ${c.days} gün`;
+  if (c.status === 'off') return '<br>Takvim kapalı.';
+  if (c.status === 'error') return `<br><span class="error">Takvim güncellenemedi: ${esc(c.error)}</span>`;
+  return '';
+}
+
+function scheduleCalSync() {
+  if (!callCal().on) return;
+  clearTimeout(calTimer);
+  calTimer = setTimeout(syncCalendar, 3000);
+}
+
+async function syncCalendar() {
+  clearTimeout(calTimer);
+  const a = state.arama;
+  if (a.status !== 'ok' || !ctx?.org?.id) return;
+  const cal = callCal();
+  const doneIds = new Set([...a.calls, ...a.noAnswer].map(x => x.id));
+  const plan = cal.on ? projectDays(state.prospects, { settings: callSettings(), doneIds, calledCount: a.calls.length, days: 14 }) : [];
+  const { error } = await supabase.rpc('save_call_plan', { p_org: ctx.org.id, p_remind_at: cal.at, p_days: plan });
+  a.cal = error ? { status: 'error', error: trError(error), at: Date.now(), days: 0 } : { status: cal.on ? 'ok' : 'off', error: '', at: Date.now(), days: plan.length };
+  const box = el?.isConnected && el.querySelector('#a-cal-status');
+  if (box) box.innerHTML = calStatusText();
 }

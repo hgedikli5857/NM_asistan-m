@@ -1262,3 +1262,4 @@ dialog.bt-sheet { overflow-x: hidden; }
   .a-actions { grid-template-columns: 1fr 1fr; }
   .a-freq { max-width: none; width: 100%; }
 }
+.a-cfg-h { font-size: .95rem; margin: 16px 0 8px; display: flex; align-items: center; gap: 6px; }

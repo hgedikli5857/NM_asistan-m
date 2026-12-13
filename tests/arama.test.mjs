@@ -85,3 +85,22 @@ assert.equal(a.normalizeSettings({ siklik: { soguk: '30' } }).siklik.soguk, 30);
 
 assert.equal(a.telHref('0 (555) 111-22-33'), 'tel:05551112233');
 console.log('arama testleri geçti');
+
+// Takvim projeksiyonu
+const proj = a.projectDays(ppl, { today, days: 5 });
+assert.equal(proj[0].day, today);
+assert.deepEqual(proj[0].people.map(x => x.n), ['Bora', 'Ayşe']);
+assert.equal(proj[0].people[0].f, true);
+// Ayşe (2 günde bir) bugün aranmış sayılır → 2 gün sonra; Cem (son temas bugün) → 2 gün sonra
+const d2 = proj.find(d => d.day === '2026-12-22');
+assert.ok(d2 && d2.people.some(x => x.n === 'Ayşe') && d2.people.some(x => x.n === 'Cem'));
+assert.ok(!proj.some(d => d.people.some(x => x.n === 'Deniz' || x.n === 'Ece')), 'telefonsuz ve pasif yok');
+// Kota her günü sınırlar
+const many = Array.from({ length: 50 }, (_, i) => ({ id: 'm' + i, full_name: 'K' + i, phone: '0555000' + String(i).padStart(4, '0'), temperature: 'sicak', stage: 'temas', last_contact_at: '2026-12-10T09:00:00Z' }));
+const pm = a.projectDays(many, { today, days: 3, settings: { ...S, gunlukMax: 10 } });
+assert.ok(pm.every(d => d.people.length <= 10));
+assert.equal(pm.length, 3);
+assert.deepEqual(a.normalizeCal(null), { on: true, at: '10:00' });
+assert.deepEqual(a.normalizeCal({ on: false, at: '08:30' }), { on: false, at: '08:30' });
+assert.equal(a.normalizeCal({ at: '25:00' }).at, '10:00');
+console.log('takvim projeksiyonu testleri geçti');
