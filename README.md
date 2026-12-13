@@ -10,7 +10,7 @@ One More International ekibi için network marketing operasyon merkezi. Telefona
 | Birim | İçerik |
 |---|---|
 | Kazanım | Bugün listesi, aday listesi, satış hunisi, aday kartı, eski uygulamadan içe aktarma |
-| İletişim | Mesaj yaz, 21 uyumlu şablon, 12 itiraz yanıtı, canlı uyum kontrolü, AI rol yapma pratiği |
+| İletişim | Bugünün aramaları (Arama Takip mantığı), mesaj yaz, 21 uyumlu şablon, 12 itiraz yanıtı, canlı uyum kontrolü, AI rol yapma pratiği |
 | Pazarlama | İçerik takvimi ve denge, caption fikirleri, Reels Stüdyosu (telefonda video üretimi), web sitesi aday formu (`form.html`), Instagram'dan aday |
 | Ekip | Davet linki, üyeler ve aktiflik, binary ağaç (sol/sağ kol, bonus dilimi, notlar, AI strateji), sponsor listesi, takvim ve ekip etkinlikleri, sıralama, rol yönetimi |
 | Akademi | İlk 14 gün listesi, 90 günlük program (15 ders + quiz), 15 rozet |
@@ -112,3 +112,13 @@ Migration: `supabase/migrations/20261211100000_hizli_temas_birlestirme.sql`. Ver
 - **Mükerrerler:** Adaylar sekmesindeki uyarıdan açılır. Eşleştirme isim (küçük harf, boşluksuz) + telefon (yalnızca rakam); telefonsuz kayıtlar eşleşmez. Ana kayıt önerisi: bot bağlantılı → en çok bağlı kaydı olan → en eski.
 - Birleştirme (`merge_prospects_bulk`): önce kuru çalıştırma (önizleme), onayla aynı girdi tek işlemde uygulanır. Notlar "---" ile, ilgi alanları tekrarsız, etiketler birleşim; görüşme, randevu, görev ve KVKK kayıtları ana kayda taşınır. Diğer kayıtlar **silinmez**, `deleted_at` ile pasifleşir; `extra.merged_from` / `extra.merged_into` iz tutar. Eski uygulamadan içe aktarma birleştirilmiş kayıtları yeniden eklemez.
 - Tüm fonksiyonlar `SECURITY INVOKER`: RLS (yalnızca kaydın sahibi) aynen geçerli.
+
+## Aramalar (v3.31)
+İletişim → **Aramalar**. Mantık: `js/iletisim/arama.js` (saf, test: `tests/arama.test.mjs`). Arama Takip uygulamasının günlük arama listesi NM'nin kendi aday verisiyle çalışır; veritabanı değişikliği yok.
+- **Sıklık:** kişiye özel `prospects.extra.arama.gun` (her gün … 2 yılda bir). Seçilmemişse varsayılan: sıcak 2 gün, ılık 7, soğuk 90, iş ortağı 15, müşteri 30 (Arama ayarlarından değişir).
+- **Sıradaki arama:** `next_follow_up_at` varsa o gün; yoksa son temas + sıklık. Hiç temas edilmemiş kişiler aynı gün düşmesin diye sıklık süresine yayılır (kişiye göre sabit gün).
+- **Bugünün listesi:** vadesi gelenler; önce takip günü gelenler (Konuştum'da 2/4 gün gibi kısa takip verilenler), sonra süresine oranla en çok gecikenler, eşitlikte sıcak önce. Günlük en fazla 20 kişi (0 = otomatik, herkesin sıklığına göre). Kalanlar sonraki günlere kayar.
+- **Aradım:** not (isteğe bağlı) + sonraki arama (sıklığa göre / 1 hafta / 2 hafta / 1 ay / tarih seç) + sıklık. `log_contact` ile görüşme geçmişine "Arama" yazılır, son temas ve sıradaki tarih güncellenir, aşama "liste" ise "temas" olur. "Notsuz geç" notu atlar.
+- **Ulaşamadım:** görüşme geçmişine "Aradım, ulaşamadım" notu, 2 gün sonra yeniden listede; son temas ve aşama değişmez.
+- **Mesaj:** kişi seçili olarak Mesaj yaz'a geçer (şablonlar ve uyum kontrolü orada).
+- Listeye girmeyenler: Pasif aşama, telefonu olmayanlar, "!" grupları. Ayarlar bu cihazda (`localStorage`) saklanır.

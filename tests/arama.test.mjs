@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import * as a from '../js/iletisim/arama.js';
+
+const S = a.DEFAULT_SETTINGS;
+const today = '2026-12-20';
+
+// Sıklık: kişiye özel > aşama > sıcaklık
+assert.equal(a.freqOf({ temperature: 'sicak' }), 2);
+assert.equal(a.freqOf({ temperature: 'ilik' }), 7);
+assert.equal(a.freqOf({ temperature: 'soguk' }), 90);
+assert.equal(a.freqOf({ temperature: 'soguk', stage: 'is_ortagi' }), 15);
+assert.equal(a.freqOf({ temperature: 'sicak', extra: { arama: { gun: 30 } } }), 30);
+assert.equal(a.freqOf({ temperature: 'sicak', extra: { arama: { gun: 9999 } } }), 2, 'geçersiz sıklık yok sayılır');
+
+// Etiketler
+assert.equal(a.freqLabel(1), 'Her gün');
+assert.equal(a.freqLabel(7), 'Haftada bir');
+assert.equal(a.freqLabel(30), 'Ayda bir');
+assert.equal(a.freqLabel(90), '3 ayda bir');
+assert.equal(a.freqLabel(730), '2 yılda bir');
+assert.equal(a.freqLabel(3), '3 günde bir');
+
+// Tarih yardımcıları
+assert.equal(a.addDayStr('2026-12-31', 1), '2027-01-01');
+assert.equal(a.dayDiff('2026-12-20', '2026-12-27'), 7);
+
+// Sıradaki arama
+const withNext = { id: 'x', temperature: 'soguk', next_follow_up_at: '2026-12-18T07:00:00Z', last_contact_at: '2026-12-16T09:00:00Z' };
+const di = a.dueInfo(withNext);
+assert.equal(di.due, '2026-12-18');
+assert.equal(di.source, 'takip');
+assert.equal(di.followUp, true, '2 günlük takip, 90 günlük sıklıktan kısa → takip günü');
+assert.equal(a.dueInfo({ id: 'y', temperature: 'ilik', last_contact_at: '2026-12-10T09:00:00Z' }).due, '2026-12-17');
+// Yayma: id'ye göre sabit, başlangıçtan itibaren 0..sıklık-1 gün
+const sp = a.dueInfo({ id: 'abc', temperature: 'soguk', created_at: '2026-11-19T10:00:00Z' });
+assert.equal(sp.source, 'yayma');
+assert.ok(sp.due >= a.SPREAD_START && sp.due <= a.addDayStr(a.SPREAD_START, 89));
+assert.equal(sp.due, a.dueInfo({ id: 'abc', temperature: 'soguk', created_at: '2026-11-19T10:00:00Z' }).due, 'her seferinde aynı gün');
+// 1000 soğuk kişi 90 güne yayılır: hiçbir gün 40'tan fazla düşmez
+const counts = {};
+for (let i = 0; i < 1000; i++) { const d = a.dueInfo({ id: 'p' + i, temperature: 'soguk' }).due; counts[d] = (counts[d] || 0) + 1; }
+assert.ok(Object.keys(counts).length > 80);
+assert.ok(Math.max(...Object.values(counts)) < 40);
+
+// Uygunluk
+assert.equal(a.eligible({ phone: '0555 111 22 33', stage: 'liste' }), true);
+assert.equal(a.eligible({ phone: '', stage: 'liste' }), false);
+assert.equal(a.eligible({ phone: '05551112233', stage: 'pasif' }), false);
+
+// Günlük kota
+assert.equal(a.dailyQuota([], S), 20);
+assert.equal(a.dailyQuota([{ temperature: 'sicak' }, { temperature: 'sicak' }, { temperature: 'ilik' }], { ...S, gunlukMax: 0 }), 2);
+
+// Bugünün listesi
+const ppl = [
+  { id: 'hot', full_name: 'Ayşe', phone: '05550000001', temperature: 'sicak', stage: 'temas', last_contact_at: '2026-12-15T09:00:00Z' }, // 3 gün gecikti (2 günlük)
+  { id: 'fu', full_name: 'Bora', phone: '05550000002', temperature: 'soguk', stage: 'temas', last_contact_at: '2026-12-17T09:00:00Z', next_follow_up_at: '2026-12-19T07:00:00Z' }, // takip günü
+  { id: 'future', full_name: 'Cem', phone: '05550000003', temperature: 'sicak', stage: 'temas', last_contact_at: '2026-12-20T09:00:00Z' },
+  { id: 'nophone', full_name: 'Deniz', phone: '', temperature: 'sicak', stage: 'temas', last_contact_at: '2026-12-01T09:00:00Z' },
+  { id: 'pasif', full_name: 'Ece', phone: '05550000005', temperature: 'sicak', stage: 'pasif', last_contact_at: '2026-12-01T09:00:00Z' }
+];
+let r = a.todayList(ppl, { today });
+assert.deepEqual(r.list.map(x => x.p.id), ['fu', 'hot'], 'takip günü önce, sonra geciken');
+assert.equal(r.people, 3);
+assert.equal(r.totalDue, 2);
+r = a.todayList(ppl, { today, doneIds: new Set(['fu']), calledCount: 1 });
+assert.deepEqual(r.list.map(x => x.p.id), ['hot']);
+r = a.todayList(ppl, { today, settings: { ...S, gunlukMax: 1 } });
+assert.equal(r.list.length, 1);
+assert.equal(r.totalDue, 2);
+r = a.todayList(ppl, { today, settings: { ...S, gunlukMax: 1 }, calledCount: 1 });
+assert.equal(r.list.length, 0, 'kota dolunca liste boş');
+
+// Sonraki arama
+assert.equal(a.nextDays('normal', 7, today), 7);
+assert.equal(a.nextDays('14', 7, today), 14);
+assert.equal(a.nextDays('2026-12-25', 7, today), 5);
+assert.equal(a.nextDays('2026-12-10', 7, today), 1, 'geçmiş tarih en az 1 gün');
+
+// Ayarlar
+assert.deepEqual(a.normalizeSettings(null), S);
+assert.equal(a.normalizeSettings({ gunlukMax: '0' }).gunlukMax, 0);
+assert.equal(a.normalizeSettings({ gunlukMax: -5 }).gunlukMax, 20);
+assert.equal(a.normalizeSettings({ siklik: { soguk: '30' } }).siklik.soguk, 30);
+
+assert.equal(a.telHref('0 (555) 111-22-33'), 'tel:05551112233');
+console.log('arama testleri geçti');

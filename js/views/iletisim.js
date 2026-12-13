@@ -11,10 +11,12 @@ import { CHANNELS, waNumber, addDays, stageLabel } from '../kazanim/model.js';
 import { pickerHTML, bindPicker } from '../ui/picker.js';
 import { SCENARIOS, MAX_TURNS, systemPrompt, feedbackPrompt, apiMessages } from '../iletisim/pratik.js';
 import { aiChat, aiAvailable, extractJSON, ensureShareConsent, prospectBrief, getApiKey, AI_KEY } from '../ai/client.js';
-import { TEMPS } from '../kazanim/model.js';
+import { TEMPS, relativeDay } from '../kazanim/model.js';
+import { FREQS, NEXT_OPTIONS, RETRY_DAYS, NO_ANSWER_NOTE, normalizeSettings, freqOf, freqLabel, todayList, nextDays, lateLabel, telHref, dayStr, addDayStr } from '../iletisim/arama.js';
 
 const TABS = [
   { id: 'bugun', label: 'Bugün', icon: 'ti-sun' },
+  { id: 'arama', label: 'Aramalar', icon: 'ti-phone' },
   { id: 'cevap', label: 'Masa', icon: 'ti-sparkles' },
   { id: 'yaz', label: 'Mesaj yaz', icon: 'ti-pencil' },
   { id: 'sablon', label: 'Şablonlar', icon: 'ti-template' },
@@ -24,7 +26,7 @@ const TABS = [
 export { AI_KEY, getApiKey };
 
 let el, ctx;
-let state = { tab: 'bugun', desk: { status: 'idle', data: null, queue: [], error: '', at: 0, linked: null }, queuePos: -1, prospects: [], mine: [], purpose: '', prospectId: '', text: '', filterPurpose: '', ai: false, reply: { goal: 'auto', hitap: 'siz', sender: 'kisisel', warmOk: false, input: '', conv: null, result: null, approve: null, busy: false, error: '' } };
+let state = { tab: 'bugun', desk: { status: 'idle', data: null, queue: [], error: '', at: 0, linked: null }, queuePos: -1, prospects: [], mine: [], purpose: '', prospectId: '', text: '', filterPurpose: '', ai: false, reply: { goal: 'auto', hitap: 'siz', sender: 'kisisel', warmOk: false, input: '', conv: null, result: null, approve: null, busy: false, error: '' }, arama: { status: 'idle', error: '', day: '', calls: [], noAnswer: [] } };
 
 export async function renderIletisim(target, context) {
   el = target; ctx = context;
@@ -63,6 +65,7 @@ export async function renderIletisim(target, context) {
   } catch { /* yok */ }
   draw();
   if (state.tab === 'cevap') loadConv();
+  if (state.tab === 'arama') loadCallsToday();
   // Masa verisi (rapor + kuyruk + etkinlik + hazır cevap): Bugün açılınca ya da 3 dakikadan eskiyse
   loadDesk();
 }
@@ -91,7 +94,7 @@ async function loadDesk(force = false) {
 const deskEvents = () => state.desk.data?.etkinlikler || [];
 
 async function loadProspects() {
-  const p = await fetchAll(() => supabase.from('prospects').select('id, full_name, phone, instagram, stage, temperature, tags, occupation, interests, notes, next_follow_up_at, last_contact_at, extra').is('deleted_at', null).order('full_name'));
+  const p = await fetchAll(() => supabase.from('prospects').select('id, full_name, phone, instagram, stage, temperature, tags, occupation, interests, notes, next_follow_up_at, last_contact_at, created_at, extra').is('deleted_at', null).order('full_name'));
   if (p.error) throw p.error;
   // Çalışma dışı gruplar ("!") iletişim kapsamı dışında
   state.prospects = p.data.filter(x => !isExcluded(x));
@@ -148,7 +151,7 @@ const currentProspect = () => state.prospects.find(p => p.id === state.prospectI
 function draw() {
   el.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === state.tab));
   const body = el.querySelector('#i-body');
-  body.innerHTML = state.tab === 'bugun' ? viewToday() : state.tab === 'yaz' ? viewCompose() : state.tab === 'sablon' ? viewLibrary() : state.tab === 'pratik' ? viewPractice() : state.tab === 'cevap' ? viewReply() : viewObjections();
+  body.innerHTML = state.tab === 'bugun' ? viewToday() : state.tab === 'arama' ? viewCalls() : state.tab === 'yaz' ? viewCompose() : state.tab === 'sablon' ? viewLibrary() : state.tab === 'pratik' ? viewPractice() : state.tab === 'cevap' ? viewReply() : viewObjections();
   if (state.tab === 'yaz') { renderCheck(); bindPicker(el, { id: 'i-pick', prospects: state.prospects, onSelect: selectProspect }); }
   if (state.tab === 'cevap') bindPicker(el, { id: 'r-pick', prospects: state.prospects, onSelect: p => {
     state.prospectId = p ? p.id : ''; state.reply.warmOk = false; state.reply.conv = null;
@@ -323,7 +326,7 @@ function viewObjections() {
 function onClick(e) {
   const t = e.target;
   const tab = t.closest('[data-tab]');
-  if (tab) { state.tab = tab.dataset.tab; history.replaceState(null, '', `#/iletisim?tab=${state.tab}`); draw(); if (state.tab === 'cevap') loadConv(); if (['bugun', 'sablon', 'cevap'].includes(state.tab)) loadDesk(); return; }
+  if (tab) { state.tab = tab.dataset.tab; history.replaceState(null, '', `#/iletisim?tab=${state.tab}`); draw(); if (state.tab === 'cevap') loadConv(); if (state.tab === 'arama') loadCallsToday(); if (['bugun', 'sablon', 'cevap'].includes(state.tab)) loadDesk(); return; }
   const pur = t.closest('[data-purpose]');
   if (pur) { state.purpose = pur.dataset.purpose; draw(); return; }
   const fp = t.closest('[data-fpurpose]');
@@ -369,6 +372,11 @@ function onClick(e) {
     case 'r-temp': setReplyTemp(); break;
     case 'sc-end': endPractice(b); break;
     case 'sc-reset': state.practice = null; draw(); break;
+    case 'a-done': callSheet(b.dataset.id); break;
+    case 'a-noans': noAnswer(b); break;
+    case 'a-msg': messageFromCall(b.dataset.id); break;
+    case 'a-reload': state.arama.status = 'idle'; loadCallsToday(); break;
+    case 'a-skipnote': saveCall(b.closest('form'), false); break;
   }
 }
 
@@ -379,6 +387,9 @@ function onInput(e) {
 }
 
 function onChange(e) {
+  if (e.target.name === 'afreq') { onFreqChange(e.target); return; }
+  const af = e.target.closest?.('[data-form="acall"]');
+  if (af) { callSheetChange(af); return; }
   if (e.target.name === 'sender' && state.tab === 'cevap') {
     state.reply.sender = e.target.value;
     const box = el.querySelector('#r-recipient'); if (box) box.innerHTML = recipientHTML(currentProspect(), state.reply);
@@ -464,6 +475,8 @@ async function onSubmit(e) {
   if (form.dataset.form === 'chat') return sendChat(form);
   if (form.dataset.form === 'reply') return suggestReply(form);
   if (form.dataset.form === 'tomorrow') return addTomorrow(form);
+  if (form.dataset.form === 'acall') return saveCall(form);
+  if (form.dataset.form === 'acfg') return saveCallSettings(form);
   if (form.dataset.form !== 'tpl') return;
   const f = n => form.elements.namedItem(n);
   const err = form.querySelector('#t-error');
@@ -1037,3 +1050,257 @@ async function endPractice() {
 }
 
 function scrollChat() { const c = el.querySelector('#chat'); if (c) c.scrollTop = c.scrollHeight; }
+
+// ====================================================================
+// Aramalar: Arama Takip'in günlük arama listesi (veri NM'nin aday listesinden)
+// Sıklık kişinin extra.arama.gun alanında; aramadan sonra log_contact ile
+// görüşme geçmişine "Arama" yazılır, son temas ve sıradaki tarih güncellenir.
+const ARAMA_CFG = 'nmd_arama_ayar';
+const TEMP_CFG = [
+  { id: 'sicak', label: 'Sıcak' }, { id: 'ilik', label: 'Ilık' }, { id: 'soguk', label: 'Soğuk' },
+  { id: 'is_ortagi', label: 'İş ortağı' }, { id: 'musteri', label: 'Müşteri' }
+];
+
+function callSettings() {
+  try { return normalizeSettings(JSON.parse(localStorage.getItem(ARAMA_CFG) || 'null')); }
+  catch { return normalizeSettings(null); }
+}
+
+async function loadCallsToday() {
+  const a = state.arama;
+  if (a.status === 'loading') return;
+  a.status = 'loading';
+  const start = new Date(); start.setHours(0, 0, 0, 0);
+  const { data, error } = await supabase.from('interactions')
+    .select('prospect_id, kind, summary, occurred_at')
+    .gte('occurred_at', start.toISOString())
+    .in('kind', ['arama', 'not'])
+    .order('occurred_at');
+  if (error) { a.status = 'error'; a.error = trError(error); }
+  else {
+    a.status = 'ok'; a.day = dayStr();
+    a.calls = (data || []).filter(r => r.kind === 'arama').map(r => ({ id: r.prospect_id, at: r.occurred_at, summary: r.summary }));
+    a.noAnswer = (data || []).filter(r => r.kind === 'not' && r.summary === NO_ANSWER_NOTE).map(r => ({ id: r.prospect_id, at: r.occurred_at }));
+  }
+  if (el?.isConnected && state.tab === 'arama') draw();
+}
+
+function callPlan() {
+  const a = state.arama;
+  if (a.day && a.day !== dayStr()) { a.calls = []; a.noAnswer = []; a.day = dayStr(); }
+  const doneIds = new Set([...a.calls, ...a.noAnswer].map(x => x.id));
+  return todayList(state.prospects, { settings: callSettings(), doneIds, calledCount: a.calls.length });
+}
+
+function freqSelectHTML(p, name = 'afreq') {
+  const own = Math.round(+p.extra?.arama?.gun) || 0;
+  const def = freqOf({ ...p, extra: {} }, callSettings());
+  return `<select name="${name}" data-id="${p.id}" aria-label="${esc(p.full_name)} arama sıklığı" class="a-freq">
+    <option value="" ${own ? '' : 'selected'}>Varsayılan (${esc(freqLabel(def).toLocaleLowerCase('tr-TR'))})</option>
+    ${FREQS.map(g => `<option value="${g}" ${own === g ? 'selected' : ''}>${esc(freqLabel(g))}</option>`).join('')}
+  </select>`;
+}
+
+function callCardHTML(item) {
+  const { p, late, followUp, source } = item;
+  const t = TEMPS[p.temperature];
+  const last = p.last_contact_at ? relativeDay(p.last_contact_at) : 'hiç';
+  const note = String(p.notes || '').trim();
+  return `<article class="card a-card">
+    <header class="a-head">
+      <div><h3>${esc(p.full_name)}</h3>
+        <p class="small muted">${t ? `<span class="badge ${t.cls}">${esc(t.label)}</span> ` : ''}${esc(stageLabel(p.stage))} · Son temas: ${esc(last)}${late > 0 ? ` · <span class="a-late">${esc(lateLabel(late))}</span>` : ''}</p>
+        ${followUp ? '<p class="small"><span class="badge gold"><i class="ti ti-calendar-event" aria-hidden="true"></i> Takip günü</span></p>' : ''}
+        ${source === 'yayma' && !p.last_contact_at ? '<p class="small muted">İlk arama</p>' : ''}
+        ${note ? `<p class="small muted a-note"><i class="ti ti-notes" aria-hidden="true"></i> ${esc(note.length > 90 ? note.slice(0, 90) + '…' : note)}</p>` : ''}
+      </div>
+      ${freqSelectHTML(p)}
+    </header>
+    <div class="a-actions">
+      <a class="btn btn-ghost" href="${esc(telHref(p.phone))}"><i class="ti ti-phone" aria-hidden="true"></i> Ara</a>
+      <button class="btn btn-ghost" data-act="a-msg" data-id="${p.id}"><i class="ti ti-brand-whatsapp" aria-hidden="true"></i> Mesaj</button>
+      <button class="btn btn-primary" data-act="a-done" data-id="${p.id}"><i class="ti ti-check" aria-hidden="true"></i> Aradım</button>
+      <button class="btn btn-ghost" data-act="a-noans" data-id="${p.id}"><i class="ti ti-phone-off" aria-hidden="true"></i> Ulaşamadım</button>
+    </div>
+  </article>`;
+}
+
+function viewCalls() {
+  const a = state.arama;
+  if (a.status === 'error' && !a.calls.length) return `<div class="card empty"><p class="error">Bugünün aramaları yüklenemedi: ${esc(a.error)}</p>
+    <button class="btn btn-primary" data-act="a-reload">Tekrar dene</button></div>`;
+  if (a.status !== 'ok' && !a.day) return '<div class="card empty"><p class="muted"><i class="ti ti-loader-2" aria-hidden="true"></i> Bugünün arama listesi hazırlanıyor…</p></div>';
+  const plan = callPlan();
+  const done = a.calls.length;
+  const target = done + plan.list.length;
+  const pct = target ? Math.round(done / target * 100) : 0;
+  const s = callSettings();
+  const nameOf = id => state.prospects.find(p => p.id === id)?.full_name || 'Kişi';
+  const rest = Math.max(0, plan.totalDue - plan.list.length);
+  return `<div class="arama">
+    <section class="card a-top">
+      <div class="rw-head"><h2><i class="ti ti-phone-call" aria-hidden="true"></i> Bugünün aramaları</h2>
+        <span class="a-count"><b>${done}</b> / ${target}</span></div>
+      <div class="a-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${target}" aria-valuenow="${done}"><span style="width:${pct}%"></span></div>
+      <p class="small muted">Günlük hedef ${plan.quota} kişi${s.gunlukMax ? '' : ' (otomatik)'} · ${plan.people} kişi arama listesinde${rest ? ` · ${rest} kişi sonraki günlere kaydı` : ''}.</p>
+    </section>
+
+    ${plan.list.length ? plan.list.map(callCardHTML).join('')
+      : `<div class="card empty"><i class="ti ti-confetti" aria-hidden="true"></i><h2>Bugünün aramaları tamam</h2>
+        <p class="muted">${plan.totalDue ? 'Günlük hedefe ulaştın. Kalanlar yarına kaydı.' : 'Bugün aranması gereken kimse yok.'}</p></div>`}
+
+    ${done || a.noAnswer.length ? `<section class="card">
+      <h2><i class="ti ti-circle-check" aria-hidden="true"></i> Bugün aradıkların</h2>
+      <ul class="a-done">${a.calls.map(c => `<li><i class="ti ti-check" aria-hidden="true"></i> <b>${esc(nameOf(c.id))}</b>${c.summary ? ` <span class="small muted">· ${esc(c.summary)}</span>` : ''}</li>`).join('')}
+        ${a.noAnswer.map(c => `<li class="muted"><i class="ti ti-phone-off" aria-hidden="true"></i> ${esc(nameOf(c.id))} <span class="small">· ulaşılamadı, ${RETRY_DAYS} gün sonra tekrar</span></li>`).join('')}</ul>
+    </section>` : ''}
+
+    <details class="card a-cfg">
+      <summary><span><i class="ti ti-adjustments" aria-hidden="true"></i> Arama ayarları</span><i class="ti ti-chevron-down" aria-hidden="true"></i></summary>
+      <form data-form="acfg" novalidate>
+        <div class="field"><label for="a-max">Günde en fazla kaç kişi?</label>
+          <input id="a-max" name="gunlukMax" type="number" min="0" max="500" inputmode="numeric" value="${s.gunlukMax}">
+          <span class="small muted">0 yazarsan uygulama, herkesin sıklığına göre günlük sayıyı kendisi hesaplar.</span></div>
+        <p class="small muted" style="margin:12px 0 6px">Kişiye özel sıklık seçilmemişse:</p>
+        <div class="form-2">${TEMP_CFG.map(x => `<div class="field"><label for="a-s-${x.id}">${esc(x.label)}</label>
+          <select id="a-s-${x.id}" name="s_${x.id}">${FREQS.map(g => `<option value="${g}" ${s.siklik[x.id] === g ? 'selected' : ''}>${esc(freqLabel(g))}</option>`).join('')}</select></div>`).join('')}</div>
+        <p class="small muted">Bu ayarlar bu cihazda saklanır. Pasif aşamadakiler, telefonu olmayanlar ve "!" grupları listeye girmez.</p>
+        <button class="btn btn-primary" type="submit">Kaydet</button>
+      </form>
+    </details>
+  </div>`;
+}
+
+function callSheet(id) {
+  const p = state.prospects.find(x => x.id === id);
+  if (!p) return;
+  const g = freqOf(p, callSettings());
+  const d = el.querySelector('#i-dialog');
+  d.innerHTML = `<form data-form="acall" data-id="${p.id}" class="talk" novalidate>
+    <header class="sheet-head">
+      <div><h2 id="i-dialog-title">Aradım</h2>
+        <p class="small muted" style="margin:2px 0 0">${esc(p.full_name)} · ${esc(stageLabel(p.stage))}</p></div>
+      <button type="button" class="icon-btn" data-act="close" aria-label="Kapat"><i class="ti ti-x" aria-hidden="true"></i></button>
+    </header>
+    <div class="sheet-body">
+      <div class="field"><label for="a-sum">Nasıl geçti? <span class="small muted">(isteğe bağlı)</span></label>
+        <input id="a-sum" name="summary" maxlength="200" autocomplete="off" enterkeyhint="done" placeholder="Ör. Hafta sonu sunuma gelecek"></div>
+      <fieldset class="talk-group"><legend>Sonraki arama</legend>
+        <div class="chips">${NEXT_OPTIONS.map(o => `<label class="chip"><input type="radio" name="next" value="${o.id}" ${o.id === 'normal' ? 'checked' : ''}>${esc(o.id === 'normal' ? `${o.label} (${freqLabel(g).toLocaleLowerCase('tr-TR')})` : o.label)}</label>`).join('')}</div>
+        <div class="field" data-a-date hidden style="margin-top:8px"><label for="a-date">Tarih</label>
+          <input id="a-date" name="date" type="date" min="${addDayStr(dayStr(), 1)}" max="${addDayStr(dayStr(), 365)}"></div>
+        <p class="small muted" data-a-hint>Sonraki arama: <b>${esc(relativeDay(addDays(g)))}</b></p>
+      </fieldset>
+      <div class="field"><label for="a-freq">Arama sıklığı</label>${freqSelectHTML(p, 'sfreq').replace('class="a-freq"', 'id="a-freq" class="a-freq"')}</div>
+      ${p.stage === 'liste' ? '<p class="small muted"><i class="ti ti-arrow-right" aria-hidden="true"></i> Kaydedince aşaması <b>Temas</b> olur.</p>' : ''}
+      <p class="error" id="a-error" role="alert"></p>
+    </div>
+    <footer class="sheet-foot talk-foot">
+      <button type="button" class="btn btn-ghost" data-act="a-skipnote">Notsuz geç</button>
+      <button class="btn btn-gold" type="submit"><i class="ti ti-check" aria-hidden="true"></i> Kaydet</button>
+    </footer>
+  </form>`;
+  d.showModal();
+}
+
+// Sheet'teki seçime göre sonraki aramaya kalan gün
+function sheetDays(form) {
+  const p = state.prospects.find(x => x.id === form.dataset.id);
+  const fv = form.querySelector('[name="sfreq"]')?.value;
+  const g = fv ? +fv : freqOf({ ...p, extra: {} }, callSettings());
+  const choice = form.querySelector('[name="next"]:checked')?.value || 'normal';
+  if (choice === 'tarih') {
+    const v = form.querySelector('[name="date"]')?.value;
+    return v ? nextDays(v, g) : null;
+  }
+  return nextDays(choice, g);
+}
+
+function callSheetChange(form) {
+  const choice = form.querySelector('[name="next"]:checked')?.value;
+  const box = form.querySelector('[data-a-date]');
+  if (box) box.hidden = choice !== 'tarih';
+  const days = sheetDays(form);
+  const hint = form.querySelector('[data-a-hint]');
+  if (hint) hint.innerHTML = days ? `Sonraki arama: <b>${esc(relativeDay(addDays(days)))}</b>` : 'Bir tarih seç.';
+}
+
+// Kişiye özel sıklığı kaydet (extra'nın diğer alanları korunur; en güncel hâli okunup birleştirilir)
+async function saveFreq(id, value) {
+  const { data: row, error: e1 } = await supabase.from('prospects').select('extra').eq('id', id).single();
+  if (e1) throw e1;
+  const extra = { ...(row?.extra || {}) };
+  const arama = { ...(extra.arama || {}) };
+  if (value) arama.gun = +value; else delete arama.gun;
+  if (Object.keys(arama).length) extra.arama = arama; else delete extra.arama;
+  const { error } = await supabase.from('prospects').update({ extra }).eq('id', id);
+  if (error) throw error;
+  state.prospects = state.prospects.map(x => (x.id === id ? { ...x, extra } : x));
+}
+
+async function onFreqChange(target) {
+  const id = target.dataset.id;
+  target.disabled = true;
+  try {
+    await saveFreq(id, target.value);
+    const p = state.prospects.find(x => x.id === id);
+    toast(`${p?.full_name || 'Kişi'}: ${target.value ? freqLabel(+target.value).toLocaleLowerCase('tr-TR') : 'varsayılan sıklık'} aranacak.`);
+  } catch (err) { toast(trError(err)); }
+  draw();
+}
+
+async function saveCall(form, withNote = true) {
+  const id = form.dataset.id;
+  const err = form.querySelector('#a-error');
+  const days = sheetDays(form);
+  if (!days) { err.textContent = 'Sonraki arama için bir tarih seç.'; return; }
+  const summary = withNote ? form.elements.namedItem('summary').value.trim() : '';
+  const p = state.prospects.find(x => x.id === id);
+  const fv = form.querySelector('[name="sfreq"]')?.value || '';
+  const btns = form.querySelectorAll('button'); btns.forEach(b => { b.disabled = true; });
+  err.textContent = '';
+  try {
+    if (String(Math.round(+p?.extra?.arama?.gun) || '') !== fv) await saveFreq(id, fv);
+    const { data, error } = await supabase.rpc('log_contact', {
+      p_prospect: id, p_kind: 'arama', p_channel: 'Telefon', p_summary: summary || null, p_follow_days: days
+    });
+    if (error) throw error;
+    const extra = state.prospects.find(x => x.id === id)?.extra;
+    state.prospects = state.prospects.map(x => (x.id === id ? { ...data, extra: extra ?? data.extra } : x));
+    state.arama.calls.push({ id, at: new Date().toISOString(), summary: summary || null });
+    el.querySelector('#i-dialog').close();
+    draw();
+    toast(`${data.full_name}: arama kaydedildi · Sonraki arama ${relativeDay(data.next_follow_up_at)}.`);
+  } catch (e) {
+    err.textContent = trError(e);
+    btns.forEach(b => { b.disabled = false; });
+  }
+}
+
+async function noAnswer(btn) {
+  const id = btn.dataset.id;
+  btn.disabled = true;
+  const { data, error } = await supabase.rpc('log_contact', {
+    p_prospect: id, p_kind: 'not', p_channel: 'Telefon', p_summary: NO_ANSWER_NOTE, p_follow_days: RETRY_DAYS
+  });
+  if (error) { btn.disabled = false; toast(trError(error)); return; }
+  state.prospects = state.prospects.map(x => (x.id === id ? data : x));
+  state.arama.noAnswer.push({ id, at: new Date().toISOString() });
+  draw();
+  toast(`${data.full_name}: ${RETRY_DAYS} gün sonra tekrar listede.`);
+}
+
+function saveCallSettings(form) {
+  const f = n => form.elements.namedItem(n)?.value;
+  const s = normalizeSettings({ gunlukMax: f('gunlukMax'), siklik: Object.fromEntries(TEMP_CFG.map(x => [x.id, f('s_' + x.id)])) });
+  try { localStorage.setItem(ARAMA_CFG, JSON.stringify(s)); } catch { /* depolama kapalı */ }
+  draw();
+  toast('Arama ayarları kaydedildi.');
+}
+
+function messageFromCall(id) {
+  state.prospectId = id;
+  state.tab = 'yaz';
+  history.replaceState(null, '', '#/iletisim?tab=yaz');
+  draw();
+}

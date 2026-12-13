@@ -1233,3 +1233,32 @@ dialog.bt-sheet { overflow-x: hidden; }
   .pf-goal-row { grid-template-columns: 1fr 1fr; }
   .pf-goal-row input[name="g_t"] { grid-column: 1 / -1; }
 }
+
+/* ===== İletişim → Aramalar (v3.31) ===== */
+.arama { display: grid; gap: 12px; }
+.arama .rw-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.arama .rw-head h2 { margin: 0; display: flex; align-items: center; gap: 8px; }
+.a-count { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.a-count b { font-size: 1.5rem; }
+.a-bar { height: 8px; border-radius: 99px; background: var(--navy-100); overflow: hidden; margin: 10px 0 8px; }
+.a-bar span { display: block; height: 100%; background: var(--gold-500); border-radius: 99px; transition: width .3s; }
+.a-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.a-head h3 { margin: 0 0 4px; }
+.a-head p { margin: 2px 0; }
+.a-freq { max-width: 190px; font-size: .85rem; padding: 6px 8px; }
+.a-late { color: var(--danger); font-weight: 600; }
+.a-note { overflow-wrap: anywhere; }
+.a-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+.a-actions .btn { justify-content: center; min-height: 44px; }
+.a-done { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.a-done i { color: var(--success); }
+.a-done li.muted i { color: var(--text-muted); }
+.a-cfg summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+.a-cfg summary::-webkit-details-marker { display: none; }
+.a-cfg summary i:last-child { transition: transform .15s; color: var(--gold-600); }
+.a-cfg[open] summary i:last-child { transform: rotate(180deg); }
+.a-cfg[open] summary { margin-bottom: 12px; }
+@media (max-width: 560px) {
+  .a-actions { grid-template-columns: 1fr 1fr; }
+  .a-freq { max-width: none; width: 100%; }
+}
