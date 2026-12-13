@@ -213,25 +213,46 @@ export const HIDDEN_TAGS = ['!'];
 export const SYSTEM_TAGS = ['!', 'WhatsApp bot', 'Google formu'];
 export const TAG_COLORS = ['#2563eb', '#16a34a', '#f59e0b', '#dc2626', '#9333ea', '#0891b2', '#db2777', '#64748b'];
 export const MAX_TAGS = 10;
+
+// Hazır etiketler (Hakan'ın Arama Takip'teki etiketleri) ve renkleri; her cihazda görünür
+export const DEFAULT_TAGS = [
+  { name: 'Yeni aday', color: '#2563eb' },
+  { name: 'Müşteri', color: '#16a34a' },
+  { name: 'Ekip üyesi', color: '#9333ea' },
+  { name: 'Önemli', color: '#dc2626' },
+  { name: 'Misafir', color: '#2563eb' },
+  { name: 'Bayiler', color: '#9333ea' },
+  { name: 'Liderler', color: '#f59e0b' },
+  { name: 'Akrabalar', color: '#0891b2' },
+  { name: 'İş çevresi', color: '#db2777' },
+  { name: 'Cemaat', color: '#64748b' },
+  { name: 'Samimi Arkadaşlar', color: '#2563eb' }
+];
 export const MAX_TAG_LEN = 30;
 
 export function tagColor(name, colors = {}) {
   const c = colors[name];
   if (TAG_COLORS.includes(c)) return c;
+  const d = DEFAULT_TAGS.find(t => t.name === name);
+  if (d) return d.color;
   return TAG_COLORS[hashId(name) % TAG_COLORS.length];
 }
 
 export const cleanTag = t => String(t || '').trim().replace(/\s+/g, ' ').slice(0, MAX_TAG_LEN);
 
-// Görünen etiket listesi: kullanılanlar (kaç kişide) + bu cihazda eklenip henüz kimseye verilmeyenler
-export function tagCatalog(prospects, extra = []) {
+// Görünen etiket listesi: kullanılanlar (kaç kişide) + hazır etiketler + bu cihazda eklenenler.
+// removed: bu cihazda silinen hazır etiketler (kimsede yoksa listede görünmez)
+export function tagCatalog(prospects, extra = [], removed = []) {
   const m = new Map();
   for (const p of prospects) for (const t of p.tags || []) if (!HIDDEN_TAGS.includes(t)) m.set(t, (m.get(t) || 0) + 1);
+  for (const d of DEFAULT_TAGS) if (!m.has(d.name) && !removed.includes(d.name)) m.set(d.name, 0);
   for (const t of extra) { const c = cleanTag(t); if (c && !HIDDEN_TAGS.includes(c) && !m.has(c)) m.set(c, 0); }
   return [...m.entries()]
     .map(([name, count]) => ({ name, count, system: SYSTEM_TAGS.includes(name) }))
-    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'tr'));
+    .sort((a, b) => b.count - a.count || defIdx(a.name) - defIdx(b.name) || a.name.localeCompare(b.name, 'tr'));
 }
+
+function defIdx(name) { const i = DEFAULT_TAGS.findIndex(t => t.name === name); return i < 0 ? 99 : i; }
 
 export const visibleTags = p => (p?.tags || []).filter(t => !HIDDEN_TAGS.includes(t));
 

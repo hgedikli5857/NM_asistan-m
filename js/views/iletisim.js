@@ -1381,11 +1381,11 @@ async function syncCalendar() {
 // ---------- Etiketler: renkli etiketler, filtre ve düzenleme ----------
 const TAG_PREF = 'nmd_etiketler';
 function tagPrefs() {
-  try { const v = JSON.parse(localStorage.getItem(TAG_PREF) || 'null'); return { colors: v?.colors || {}, extra: Array.isArray(v?.extra) ? v.extra : [] }; }
-  catch { return { colors: {}, extra: [] }; }
+  try { const v = JSON.parse(localStorage.getItem(TAG_PREF) || 'null'); return { colors: v?.colors || {}, extra: Array.isArray(v?.extra) ? v.extra : [], removed: Array.isArray(v?.removed) ? v.removed : [] }; }
+  catch { return { colors: {}, extra: [], removed: [] }; }
 }
 function setTagPrefs(v) { try { localStorage.setItem(TAG_PREF, JSON.stringify(v)); } catch { /* depolama kapalı */ } }
-const catalog = () => tagCatalog(state.prospects, tagPrefs().extra);
+const catalog = () => { const v = tagPrefs(); return tagCatalog(state.prospects, v.extra, v.removed); };
 
 function tagStyle(name) { return `--tag:${tagColor(name, tagPrefs().colors)}`; }
 
@@ -1444,6 +1444,7 @@ function addCatalogTag(btn) {
   if (!t) return;
   if (HIDDEN_TAGS.includes(t)) { toast('Bu etiket kullanılamaz.'); return; }
   const v = tagPrefs();
+  v.removed = v.removed.filter(x => x !== t);
   if (!v.extra.includes(t) && !catalog().some(x => x.name === t)) v.extra.push(t);
   setTagPrefs(v);
   inp.value = '';
@@ -1529,6 +1530,8 @@ async function renameTagEverywhere(tag) {
     const v = tagPrefs();
     if (v.colors[tag]) { v.colors[to] = v.colors[to] || v.colors[tag]; delete v.colors[tag]; }
     v.extra = v.extra.map(t => (t === tag ? to : t));
+    if (!v.removed.includes(tag)) v.removed.push(tag);
+    v.removed = v.removed.filter(t => t !== to);
     setTagPrefs(v);
     if (state.arama.tag === tag) state.arama.tag = to;
     refreshTagAdmin(); scheduleCalSync();
@@ -1544,6 +1547,7 @@ async function deleteTagEverywhere(tag) {
     const n = n0 ? await retagAll(tag, '') : 0;
     const v = tagPrefs();
     delete v.colors[tag]; v.extra = v.extra.filter(t => t !== tag);
+    if (!v.removed.includes(tag)) v.removed.push(tag);
     setTagPrefs(v);
     if (state.arama.tag === tag) state.arama.tag = '';
     refreshTagAdmin(); scheduleCalSync();

@@ -110,7 +110,13 @@ assert.equal(a.tagColor('Önemli'), a.tagColor('Önemli'), 'aynı ad aynı renk'
 assert.equal(a.tagColor('Önemli', { 'Önemli': '#dc2626' }), '#dc2626');
 assert.ok(a.TAG_COLORS.includes(a.tagColor('x', { x: 'javascript:alert(1)' })), 'geçersiz renk kullanılmaz');
 const cat = a.tagCatalog([{ tags: ['!', 'Önemli'] }, { tags: ['Önemli', 'WhatsApp bot'] }], ['Müşteri', 'Önemli', '!']);
-assert.deepEqual(cat.map(x => [x.name, x.count, x.system]), [['Önemli', 2, false], ['WhatsApp bot', 1, true], ['Müşteri', 0, false]]);
+assert.deepEqual(cat.slice(0, 3).map(x => [x.name, x.count, x.system]), [['Önemli', 2, false], ['WhatsApp bot', 1, true], ['Yeni aday', 0, false]]);
+assert.equal(cat.length, 2 + a.DEFAULT_TAGS.length - 1, 'hazır etiketler listede, tekrar yok');
+assert.ok(!a.tagCatalog([], [], ['Cemaat']).some(x => x.name === 'Cemaat'), 'silinen hazır etiket görünmez');
+assert.ok(a.tagCatalog([{ tags: ['Cemaat'] }], [], ['Cemaat']).some(x => x.name === 'Cemaat'), 'kullanılıyorsa görünür');
+assert.equal(a.tagColor('Liderler'), '#f59e0b');
+assert.equal(a.tagColor('Liderler', { Liderler: '#16a34a' }), '#16a34a');
+assert.ok(!a.DEFAULT_TAGS.some(t => t.name === 'Ödeme bekleniyor'));
 assert.deepEqual(a.visibleTags({ tags: ['!', 'A'] }), ['A']);
 assert.deepEqual(a.toggleTag(['!', 'A'], 'B'), ['!', 'A', 'B']);
 assert.deepEqual(a.toggleTag(['!', 'A'], 'A'), ['!']);
