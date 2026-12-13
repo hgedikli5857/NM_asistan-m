@@ -1466,7 +1466,7 @@ function tagSheet(id) {
     <div class="sheet-body">
       <div class="a-tagbar">${catalog().map(t => `<label class="a-tag sel" style="${tagStyle(t.name)}"><input type="checkbox" name="tag" value="${esc(t.name)}" ${mine.has(t.name) ? 'checked' : ''}>${esc(t.name)}</label>`).join('') || '<p class="small muted">Henüz etiket yok, aşağıdan ekle.</p>'}</div>
       <div class="field" style="margin-top:12px"><label for="a-newtag">Yeni etiket</label>
-        <input id="a-newtag" name="newtag" maxlength="30" autocomplete="off" placeholder="Ör. Önemli, Ödeme bekleniyor"></div>
+        <input id="a-newtag" name="newtag" maxlength="30" autocomplete="off" placeholder="Ör. Komşular"></div>
       <p class="small muted">En fazla ${MAX_TAGS} etiket. Kazanım'daki aday etiketleriyle aynıdır.</p>
       <p class="error" id="a-tag-error" role="alert"></p>
     </div>
