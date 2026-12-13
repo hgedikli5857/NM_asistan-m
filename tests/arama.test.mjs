@@ -104,3 +104,21 @@ assert.deepEqual(a.normalizeCal(null), { on: true, at: '10:00' });
 assert.deepEqual(a.normalizeCal({ on: false, at: '08:30' }), { on: false, at: '08:30' });
 assert.equal(a.normalizeCal({ at: '25:00' }).at, '10:00');
 console.log('takvim projeksiyonu testleri geçti');
+
+// Etiketler
+assert.equal(a.tagColor('Önemli'), a.tagColor('Önemli'), 'aynı ad aynı renk');
+assert.equal(a.tagColor('Önemli', { 'Önemli': '#dc2626' }), '#dc2626');
+assert.ok(a.TAG_COLORS.includes(a.tagColor('x', { x: 'javascript:alert(1)' })), 'geçersiz renk kullanılmaz');
+const cat = a.tagCatalog([{ tags: ['!', 'Önemli'] }, { tags: ['Önemli', 'WhatsApp bot'] }], ['Müşteri', 'Önemli', '!']);
+assert.deepEqual(cat.map(x => [x.name, x.count, x.system]), [['Önemli', 2, false], ['WhatsApp bot', 1, true], ['Müşteri', 0, false]]);
+assert.deepEqual(a.visibleTags({ tags: ['!', 'A'] }), ['A']);
+assert.deepEqual(a.toggleTag(['!', 'A'], 'B'), ['!', 'A', 'B']);
+assert.deepEqual(a.toggleTag(['!', 'A'], 'A'), ['!']);
+assert.equal(a.toggleTag(Array.from({ length: 10 }, (_, i) => 't' + i), 'yeni').length, 10, 'en fazla 10');
+assert.deepEqual(a.renameTag(['A', 'B'], 'A', 'B'), ['B'], 'birleşir');
+assert.deepEqual(a.renameTag(['A', 'B'], 'A', ''), ['B'], 'boş ad = kaldır');
+assert.equal(a.cleanTag('  çok   boşluk  '), 'çok boşluk');
+// Takvim satırında etiketler görünür, "!" görünmez
+const pt = a.projectDays([{ id: 't1', full_name: 'Tuna', phone: '05550000009', temperature: 'sicak', stage: 'temas', tags: ['!', 'Önemli'], last_contact_at: '2026-12-01T09:00:00Z' }], { today, days: 1 });
+assert.equal(pt[0].people[0].n, 'Tuna 🏷️ Önemli');
+console.log('etiket testleri geçti');

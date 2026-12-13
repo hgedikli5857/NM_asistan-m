@@ -12,7 +12,7 @@ import { pickerHTML, bindPicker } from '../ui/picker.js';
 import { SCENARIOS, MAX_TURNS, systemPrompt, feedbackPrompt, apiMessages } from '../iletisim/pratik.js';
 import { aiChat, aiAvailable, extractJSON, ensureShareConsent, prospectBrief, getApiKey, AI_KEY } from '../ai/client.js';
 import { TEMPS, relativeDay } from '../kazanim/model.js';
-import { FREQS, NEXT_OPTIONS, RETRY_DAYS, NO_ANSWER_NOTE, normalizeSettings, normalizeCal, projectDays, freqOf, freqLabel, todayList, nextDays, lateLabel, telHref, dayStr, addDayStr } from '../iletisim/arama.js';
+import { FREQS, NEXT_OPTIONS, RETRY_DAYS, NO_ANSWER_NOTE, normalizeSettings, normalizeCal, projectDays, tagColor, tagCatalog, visibleTags, toggleTag, renameTag, cleanTag, SYSTEM_TAGS, HIDDEN_TAGS, TAG_COLORS, MAX_TAGS, freqOf, freqLabel, todayList, nextDays, lateLabel, telHref, dayStr, addDayStr } from '../iletisim/arama.js';
 
 const TABS = [
   { id: 'bugun', label: 'Bugün', icon: 'ti-sun' },
@@ -26,7 +26,7 @@ const TABS = [
 export { AI_KEY, getApiKey };
 
 let el, ctx;
-let state = { tab: 'bugun', desk: { status: 'idle', data: null, queue: [], error: '', at: 0, linked: null }, queuePos: -1, prospects: [], mine: [], purpose: '', prospectId: '', text: '', filterPurpose: '', ai: false, reply: { goal: 'auto', hitap: 'siz', sender: 'kisisel', warmOk: false, input: '', conv: null, result: null, approve: null, busy: false, error: '' }, arama: { status: 'idle', error: '', day: '', calls: [], noAnswer: [], cal: { status: '', at: 0, error: '', days: 0 } } };
+let state = { tab: 'bugun', desk: { status: 'idle', data: null, queue: [], error: '', at: 0, linked: null }, queuePos: -1, prospects: [], mine: [], purpose: '', prospectId: '', text: '', filterPurpose: '', ai: false, reply: { goal: 'auto', hitap: 'siz', sender: 'kisisel', warmOk: false, input: '', conv: null, result: null, approve: null, busy: false, error: '' }, arama: { status: 'idle', error: '', day: '', calls: [], noAnswer: [], tag: '', cal: { status: '', at: 0, error: '', days: 0 } } };
 
 export async function renderIletisim(target, context) {
   el = target; ctx = context;
@@ -325,6 +325,7 @@ function viewObjections() {
 // Olaylar
 function onClick(e) {
   const t = e.target;
+  if (t.closest('.a-cfg > summary')) { state.arama.cfgOpen = !t.closest('.a-cfg').open; return; }
   const tab = t.closest('[data-tab]');
   if (tab) { state.tab = tab.dataset.tab; history.replaceState(null, '', `#/iletisim?tab=${state.tab}`); draw(); if (state.tab === 'cevap') loadConv(); if (state.tab === 'arama') loadCallsToday(); if (['bugun', 'sablon', 'cevap'].includes(state.tab)) loadDesk(); return; }
   const pur = t.closest('[data-purpose]');
@@ -377,6 +378,11 @@ function onClick(e) {
     case 'a-msg': messageFromCall(b.dataset.id); break;
     case 'a-reload': state.arama.status = 'idle'; loadCallsToday(); break;
     case 'a-skipnote': saveCall(b.closest('form'), false); break;
+    case 'a-tags': tagSheet(b.dataset.id); break;
+    case 'a-tagf': state.arama.tag = b.dataset.tag || ''; draw(); break;
+    case 'a-tag-add': addCatalogTag(b); break;
+    case 'a-tag-ren': renameTagEverywhere(b.dataset.tag); break;
+    case 'a-tag-del': deleteTagEverywhere(b.dataset.tag); break;
   }
 }
 
@@ -388,6 +394,7 @@ function onInput(e) {
 
 function onChange(e) {
   if (e.target.name === 'afreq') { onFreqChange(e.target); return; }
+  if (e.target.name === 'tagcolor') { setTagColor(e.target.dataset.tag, e.target.value); return; }
   const af = e.target.closest?.('[data-form="acall"]');
   if (af) { callSheetChange(af); return; }
   if (e.target.name === 'sender' && state.tab === 'cevap') {
@@ -477,6 +484,7 @@ async function onSubmit(e) {
   if (form.dataset.form === 'tomorrow') return addTomorrow(form);
   if (form.dataset.form === 'acall') return saveCall(form);
   if (form.dataset.form === 'acfg') return saveCallSettings(form);
+  if (form.dataset.form === 'atags') return saveTags(form);
   if (form.dataset.form !== 'tpl') return;
   const f = n => form.elements.namedItem(n);
   const err = form.querySelector('#t-error');
@@ -1114,8 +1122,10 @@ function callCardHTML(item) {
         ${followUp ? '<p class="small"><span class="badge gold"><i class="ti ti-calendar-event" aria-hidden="true"></i> Takip günü</span></p>' : ''}
         ${source === 'yayma' && !p.last_contact_at ? '<p class="small muted">İlk arama</p>' : ''}
         ${note ? `<p class="small muted a-note"><i class="ti ti-notes" aria-hidden="true"></i> ${esc(note.length > 90 ? note.slice(0, 90) + '…' : note)}</p>` : ''}
+        ${tagChipsHTML(p)}
       </div>
-      ${freqSelectHTML(p)}
+      <div class="a-side">${freqSelectHTML(p)}
+        <button class="btn btn-ghost sm" data-act="a-tags" data-id="${p.id}"><i class="ti ti-tag" aria-hidden="true"></i> Etiket</button></div>
     </header>
     <div class="a-actions">
       <a class="btn btn-ghost" href="${esc(telHref(p.phone))}"><i class="ti ti-phone" aria-hidden="true"></i> Ara</a>
@@ -1132,6 +1142,7 @@ function viewCalls() {
     <button class="btn btn-primary" data-act="a-reload">Tekrar dene</button></div>`;
   if (a.status !== 'ok' && !a.day) return '<div class="card empty"><p class="muted"><i class="ti ti-loader-2" aria-hidden="true"></i> Bugünün arama listesi hazırlanıyor…</p></div>';
   const plan = callPlan();
+  const tagList = a.tag ? taggedDue(a.tag) : null;
   const done = a.calls.length;
   const target = done + plan.list.length;
   const pct = target ? Math.round(done / target * 100) : 0;
@@ -1147,7 +1158,11 @@ function viewCalls() {
       <p class="small muted">Günlük hedef ${plan.quota} kişi${s.gunlukMax ? '' : ' (otomatik)'} · ${plan.people} kişi arama listesinde${rest ? ` · ${rest} kişi sonraki günlere kaydı` : ''}.</p>
     </section>
 
-    ${plan.list.length ? plan.list.map(callCardHTML).join('')
+    ${tagFilterHTML()}
+    ${tagList ? (tagList.length
+      ? `<p class="small muted">"${esc(a.tag)}" etiketli, sırası gelmiş ${tagList.length} kişi. Filtre açıkken günlük sınır uygulanmaz.</p>${tagList.map(callCardHTML).join('')}`
+      : `<div class="card empty"><p class="muted">"${esc(a.tag)}" etiketli kişilerden bugün sırası gelen yok.</p></div>`)
+    : plan.list.length ? plan.list.map(callCardHTML).join('')
       : `<div class="card empty"><i class="ti ti-confetti" aria-hidden="true"></i><h2>Bugünün aramaları tamam</h2>
         <p class="muted">${plan.totalDue ? 'Günlük hedefe ulaştın. Kalanlar yarına kaydı.' : 'Bugün aranması gereken kimse yok.'}</p></div>`}
 
@@ -1157,7 +1172,7 @@ function viewCalls() {
         ${a.noAnswer.map(c => `<li class="muted"><i class="ti ti-phone-off" aria-hidden="true"></i> ${esc(nameOf(c.id))} <span class="small">· ulaşılamadı, ${RETRY_DAYS} gün sonra tekrar</span></li>`).join('')}</ul>
     </section>` : ''}
 
-    <details class="card a-cfg">
+    <details class="card a-cfg" ${a.cfgOpen ? 'open' : ''}>
       <summary><span><i class="ti ti-adjustments" aria-hidden="true"></i> Arama ayarları</span><i class="ti ti-chevron-down" aria-hidden="true"></i></summary>
       <form data-form="acfg" novalidate>
         <div class="field"><label for="a-max">Günde en fazla kaç kişi?</label>
@@ -1166,6 +1181,12 @@ function viewCalls() {
         <p class="small muted" style="margin:12px 0 6px">Kişiye özel sıklık seçilmemişse:</p>
         <div class="form-2">${TEMP_CFG.map(x => `<div class="field"><label for="a-s-${x.id}">${esc(x.label)}</label>
           <select id="a-s-${x.id}" name="s_${x.id}">${FREQS.map(g => `<option value="${g}" ${s.siklik[x.id] === g ? 'selected' : ''}>${esc(freqLabel(g))}</option>`).join('')}</select></div>`).join('')}</div>
+        <h3 class="a-cfg-h"><i class="ti ti-tags" aria-hidden="true"></i> Etiketler</h3>
+        <div class="a-tag-admin">${tagAdminHTML()}</div>
+        <div class="a-tag-new"><input name="newtag_cfg" maxlength="30" placeholder="Yeni etiket adı" aria-label="Yeni etiket adı" autocomplete="off">
+          <button type="button" class="btn btn-ghost" data-act="a-tag-add"><i class="ti ti-plus" aria-hidden="true"></i> Ekle</button></div>
+        <p class="small muted">Etiketler Kazanım'daki aday etiketleriyle aynıdır. Renkler bu cihazda saklanır. "WhatsApp bot" ve "Google formu" etiketlerini uygulama koyar, değiştirilemez.</p>
+
         <h3 class="a-cfg-h"><i class="ti ti-calendar-bell" aria-hidden="true"></i> Google Takvim ve hatırlatma</h3>
         <label class="check"><input type="checkbox" name="cal_on" ${cal.on ? 'checked' : ''}><span>Önümüzdeki 14 günün aranacaklarını takvime ekle</span></label>
         <div class="field"><label for="a-cal-at">Hatırlatma saati</label>
@@ -1355,4 +1376,177 @@ async function syncCalendar() {
   a.cal = error ? { status: 'error', error: trError(error), at: Date.now(), days: 0 } : { status: cal.on ? 'ok' : 'off', error: '', at: Date.now(), days: plan.length };
   const box = el?.isConnected && el.querySelector('#a-cal-status');
   if (box) box.innerHTML = calStatusText();
+}
+
+// ---------- Etiketler: renkli etiketler, filtre ve düzenleme ----------
+const TAG_PREF = 'nmd_etiketler';
+function tagPrefs() {
+  try { const v = JSON.parse(localStorage.getItem(TAG_PREF) || 'null'); return { colors: v?.colors || {}, extra: Array.isArray(v?.extra) ? v.extra : [] }; }
+  catch { return { colors: {}, extra: [] }; }
+}
+function setTagPrefs(v) { try { localStorage.setItem(TAG_PREF, JSON.stringify(v)); } catch { /* depolama kapalı */ } }
+const catalog = () => tagCatalog(state.prospects, tagPrefs().extra);
+
+function tagStyle(name) { return `--tag:${tagColor(name, tagPrefs().colors)}`; }
+
+function tagChipsHTML(p) {
+  const tags = visibleTags(p);
+  if (!tags.length) return '';
+  return `<div class="a-tags">${tags.map(t => `<span class="a-tag" style="${tagStyle(t)}">${esc(t)}</span>`).join('')}</div>`;
+}
+
+function tagFilterHTML() {
+  const cat = catalog().filter(t => t.count);
+  if (!cat.length) return '';
+  const cur = state.arama.tag;
+  return `<div class="a-tagbar" role="group" aria-label="Etikete göre süz">
+    <button class="a-tag sel ${cur ? '' : 'on'}" data-act="a-tagf" data-tag="" style="--tag:var(--navy-700)">Tümü</button>
+    ${cat.map(t => `<button class="a-tag sel ${cur === t.name ? 'on' : ''}" data-act="a-tagf" data-tag="${esc(t.name)}" style="${tagStyle(t.name)}">${esc(t.name)} (${t.count})</button>`).join('')}
+  </div>`;
+}
+
+// Filtre açıkken: o etiketli ve sırası gelmiş herkes (günlük sınır yok, en fazla 50)
+function taggedDue(tag) {
+  const a = state.arama;
+  const doneIds = new Set([...a.calls, ...a.noAnswer].map(x => x.id));
+  const r = todayList(state.prospects.filter(p => (p.tags || []).includes(tag)), { settings: { ...callSettings(), gunlukMax: 500 }, doneIds });
+  return r.list.slice(0, 50);
+}
+
+function tagAdminHTML() {
+  const cat = catalog();
+  if (!cat.length) return '<p class="small muted">Henüz etiket yok.</p>';
+  const colors = tagPrefs().colors;
+  return cat.map(t => `<div class="a-tag-row">
+    <span class="a-tag" style="${tagStyle(t.name)}">${esc(t.name)}</span><span class="small muted">${t.count} kişi</span>
+    <select name="tagcolor" data-tag="${esc(t.name)}" aria-label="${esc(t.name)} rengi" class="a-color" style="color:${tagColor(t.name, colors)}">
+      ${TAG_COLORS.map(c => `<option value="${c}" style="color:${c}" ${tagColor(t.name, colors) === c ? 'selected' : ''}>●</option>`).join('')}</select>
+    ${t.system ? '' : `<button type="button" class="icon-btn" data-act="a-tag-ren" data-tag="${esc(t.name)}" aria-label="${esc(t.name)} adını değiştir"><i class="ti ti-pencil" aria-hidden="true"></i></button>
+      <button type="button" class="icon-btn" data-act="a-tag-del" data-tag="${esc(t.name)}" aria-label="${esc(t.name)} etiketini sil"><i class="ti ti-trash" aria-hidden="true"></i></button>`}
+  </div>`).join('');
+}
+
+function refreshTagAdmin() {
+  const box = el?.querySelector('.a-tag-admin');
+  if (box) box.innerHTML = tagAdminHTML();
+}
+
+function setTagColor(tag, color) {
+  const v = tagPrefs();
+  if (TAG_COLORS.includes(color)) v.colors[tag] = color;
+  setTagPrefs(v);
+  draw();
+}
+
+function addCatalogTag(btn) {
+  const inp = btn.closest('form')?.elements.namedItem('newtag_cfg');
+  const t = cleanTag(inp?.value);
+  if (!t) return;
+  if (HIDDEN_TAGS.includes(t)) { toast('Bu etiket kullanılamaz.'); return; }
+  const v = tagPrefs();
+  if (!v.extra.includes(t) && !catalog().some(x => x.name === t)) v.extra.push(t);
+  setTagPrefs(v);
+  inp.value = '';
+  refreshTagAdmin();
+  toast(`"${t}" etiketi eklendi. Kişilere kartlarındaki Etiket düğmesinden verebilirsin.`);
+}
+
+function tagSheet(id) {
+  const p = state.prospects.find(x => x.id === id);
+  if (!p) return;
+  const mine = new Set(p.tags || []);
+  const d = el.querySelector('#i-dialog');
+  d.innerHTML = `<form data-form="atags" data-id="${p.id}" class="talk" novalidate>
+    <header class="sheet-head">
+      <div><h2 id="i-dialog-title">Etiketler</h2>
+        <p class="small muted" style="margin:2px 0 0">${esc(p.full_name)}</p></div>
+      <button type="button" class="icon-btn" data-act="close" aria-label="Kapat"><i class="ti ti-x" aria-hidden="true"></i></button>
+    </header>
+    <div class="sheet-body">
+      <div class="a-tagbar">${catalog().map(t => `<label class="a-tag sel" style="${tagStyle(t.name)}"><input type="checkbox" name="tag" value="${esc(t.name)}" ${mine.has(t.name) ? 'checked' : ''}>${esc(t.name)}</label>`).join('') || '<p class="small muted">Henüz etiket yok, aşağıdan ekle.</p>'}</div>
+      <div class="field" style="margin-top:12px"><label for="a-newtag">Yeni etiket</label>
+        <input id="a-newtag" name="newtag" maxlength="30" autocomplete="off" placeholder="Ör. Önemli, Ödeme bekleniyor"></div>
+      <p class="small muted">En fazla ${MAX_TAGS} etiket. Kazanım'daki aday etiketleriyle aynıdır.</p>
+      <p class="error" id="a-tag-error" role="alert"></p>
+    </div>
+    <footer class="sheet-foot">
+      <button type="button" class="btn btn-ghost" data-act="close">Vazgeç</button>
+      <button class="btn btn-gold" type="submit"><i class="ti ti-check" aria-hidden="true"></i> Kaydet</button>
+    </footer>
+  </form>`;
+  d.showModal();
+}
+
+async function saveTags(form) {
+  const id = form.dataset.id;
+  const err = form.querySelector('#a-tag-error');
+  const chosen = [...form.querySelectorAll('[name="tag"]:checked')].map(x => x.value);
+  const extra = cleanTag(form.elements.namedItem('newtag')?.value);
+  if (extra && HIDDEN_TAGS.includes(extra)) { err.textContent = 'Bu etiket kullanılamaz.'; return; }
+  const btn = form.querySelector('[type="submit"]'); btn.disabled = true;
+  try {
+    // En güncel etiketleri oku: gizli etiketler ("!") ve listede görünmeyenler korunur
+    const { data: row, error: e1 } = await supabase.from('prospects').select('tags').eq('id', id).single();
+    if (e1) throw e1;
+    const shown = new Set(catalog().map(t => t.name));
+    let tags = (row?.tags || []).filter(t => HIDDEN_TAGS.includes(t) || !shown.has(t));
+    for (const t of chosen) tags = toggleTag(tags, t);
+    if (extra && !tags.includes(extra)) tags = toggleTag(tags, extra);
+    if (chosen.length + (extra ? 1 : 0) > MAX_TAGS) toast(`En fazla ${MAX_TAGS} etiket kaydedildi.`);
+    const { error } = await supabase.from('prospects').update({ tags }).eq('id', id);
+    if (error) throw error;
+    state.prospects = state.prospects.map(x => (x.id === id ? { ...x, tags } : x));
+    if (extra) { const v = tagPrefs(); v.extra = v.extra.filter(t => t !== extra); setTagPrefs(v); }
+    el.querySelector('#i-dialog').close();
+    draw();
+    scheduleCalSync();
+    toast('Etiketler kaydedildi.');
+  } catch (e) { err.textContent = trError(e); btn.disabled = false; }
+}
+
+// Etiketi tüm kişilerde yeniden adlandır / kaldır (yalnızca kendi adayların; tek tek güncellenir)
+async function retagAll(from, to) {
+  const { data, error } = await fetchAll(() => supabase.from('prospects').select('id, tags').contains('tags', [from]).is('deleted_at', null));
+  if (error) throw error;
+  let n = 0;
+  for (const r of data) {
+    const tags = renameTag(r.tags, from, to);
+    const { error: e2 } = await supabase.from('prospects').update({ tags }).eq('id', r.id);
+    if (e2) throw e2;
+    state.prospects = state.prospects.map(x => (x.id === r.id ? { ...x, tags } : x));
+    n++;
+  }
+  return n;
+}
+
+async function renameTagEverywhere(tag) {
+  if (SYSTEM_TAGS.includes(tag)) return;
+  const to = cleanTag(prompt(`"${tag}" etiketinin yeni adı:`, tag) || '');
+  if (!to || to === tag) return;
+  if (HIDDEN_TAGS.includes(to) || SYSTEM_TAGS.includes(to)) { toast('Bu ad kullanılamaz.'); return; }
+  try {
+    const n = await retagAll(tag, to);
+    const v = tagPrefs();
+    if (v.colors[tag]) { v.colors[to] = v.colors[to] || v.colors[tag]; delete v.colors[tag]; }
+    v.extra = v.extra.map(t => (t === tag ? to : t));
+    setTagPrefs(v);
+    if (state.arama.tag === tag) state.arama.tag = to;
+    refreshTagAdmin(); scheduleCalSync();
+    toast(`"${tag}" → "${to}" (${n} kişi).`);
+  } catch (e) { toast(trError(e)); refreshTagAdmin(); }
+}
+
+async function deleteTagEverywhere(tag) {
+  if (SYSTEM_TAGS.includes(tag)) return;
+  const n0 = catalog().find(t => t.name === tag)?.count || 0;
+  if (!confirm(`"${tag}" etiketi silinsin mi?${n0 ? ` ${n0} kişiden kaldırılacak; kişiler silinmez.` : ''}`)) return;
+  try {
+    const n = n0 ? await retagAll(tag, '') : 0;
+    const v = tagPrefs();
+    delete v.colors[tag]; v.extra = v.extra.filter(t => t !== tag);
+    setTagPrefs(v);
+    if (state.arama.tag === tag) state.arama.tag = '';
+    refreshTagAdmin(); scheduleCalSync();
+    toast(`"${tag}" etiketi silindi${n ? ` (${n} kişiden kaldırıldı)` : ''}.`);
+  } catch (e) { toast(trError(e)); refreshTagAdmin(); }
 }

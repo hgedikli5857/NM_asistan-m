@@ -1263,3 +1263,15 @@ dialog.bt-sheet { overflow-x: hidden; }
   .a-freq { max-width: none; width: 100%; }
 }
 .a-cfg-h { font-size: .95rem; margin: 16px 0 8px; display: flex; align-items: center; gap: 6px; }
+.a-side { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+.a-tags, .a-tagbar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.a-tag { display: inline-flex; align-items: center; gap: 4px; font-size: .75rem; font-weight: 600; padding: 2px 9px; border-radius: 99px; border: 1px solid color-mix(in srgb, var(--tag) 45%, transparent); color: var(--tag); background: color-mix(in srgb, var(--tag) 12%, transparent); white-space: nowrap; }
+.a-tag.sel { font-size: .85rem; padding: 6px 12px; cursor: pointer; font-family: inherit; }
+.a-tag.sel input { position: absolute; opacity: 0; pointer-events: none; }
+.a-tag.sel.on, .a-tag.sel:has(input:checked) { background: var(--tag); color: #fff; border-color: var(--tag); }
+.a-tag.sel:has(input:focus-visible) { outline: 2px solid var(--gold-500); outline-offset: 2px; }
+.a-tag-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.a-tag-row .small { margin-right: auto; }
+.a-color { width: 56px; padding: 6px 4px; font-size: 1.1rem; }
+.a-tag-new { display: flex; gap: 8px; margin: 10px 0 6px; }
+.a-tag-new input { flex: 1; }

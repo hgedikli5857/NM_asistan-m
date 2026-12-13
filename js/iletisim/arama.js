@@ -180,7 +180,11 @@ export function projectDays(prospects, { settings = DEFAULT_SETTINGS, today = da
     if (inFirst.has(p.id)) return { p, freq: info.freq, period: info.freq, followUp: false, due: addDayStr(today, info.freq) };
     return { p, freq: info.freq, period: info.period, followUp: info.followUp, due: info.due };
   });
-  const pick = x => ({ n: String(x.p.full_name || '').slice(0, 80), t: String(x.p.phone || '').slice(0, 30), f: !!x.followUp });
+  const pick = x => {
+    const tags = visibleTags(x.p);
+    const name = String(x.p.full_name || '').slice(0, 80) + (tags.length ? ' 🏷️ ' + tags.join(', ').slice(0, 80) : '');
+    return { n: name, t: String(x.p.phone || '').slice(0, 30), f: !!x.followUp };
+  };
   const out = [{ day: today, people: first.list.map(pick) }];
   for (let i = 1; i < days; i++) {
     const g = addDayStr(today, i);
@@ -199,4 +203,54 @@ export function normalizeCal(c) {
   const src = c && typeof c === 'object' ? c : {};
   const at = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(src.at || '')) ? src.at : DEFAULT_CAL.at;
   return { on: src.on === undefined ? DEFAULT_CAL.on : !!src.on, at };
+}
+
+// ---------- Etiketler (Arama Takip'teki gibi renkli) ----------
+// Etiketler adayın kendi tags alanında (Kazanım'dakiyle aynı). Renkler bu cihazda tutulur.
+// Sistem etiketleri: "!" (çalışma dışı grup) hiç gösterilmez; bot ve form etiketlerini
+// uygulamanın kendisi koyar, adı değiştirilemez ve silinemez.
+export const HIDDEN_TAGS = ['!'];
+export const SYSTEM_TAGS = ['!', 'WhatsApp bot', 'Google formu'];
+export const TAG_COLORS = ['#2563eb', '#16a34a', '#f59e0b', '#dc2626', '#9333ea', '#0891b2', '#db2777', '#64748b'];
+export const MAX_TAGS = 10;
+export const MAX_TAG_LEN = 30;
+
+export function tagColor(name, colors = {}) {
+  const c = colors[name];
+  if (TAG_COLORS.includes(c)) return c;
+  return TAG_COLORS[hashId(name) % TAG_COLORS.length];
+}
+
+export const cleanTag = t => String(t || '').trim().replace(/\s+/g, ' ').slice(0, MAX_TAG_LEN);
+
+// Görünen etiket listesi: kullanılanlar (kaç kişide) + bu cihazda eklenip henüz kimseye verilmeyenler
+export function tagCatalog(prospects, extra = []) {
+  const m = new Map();
+  for (const p of prospects) for (const t of p.tags || []) if (!HIDDEN_TAGS.includes(t)) m.set(t, (m.get(t) || 0) + 1);
+  for (const t of extra) { const c = cleanTag(t); if (c && !HIDDEN_TAGS.includes(c) && !m.has(c)) m.set(c, 0); }
+  return [...m.entries()]
+    .map(([name, count]) => ({ name, count, system: SYSTEM_TAGS.includes(name) }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'tr'));
+}
+
+export const visibleTags = p => (p?.tags || []).filter(t => !HIDDEN_TAGS.includes(t));
+
+// Etiketi aç/kapat; gizli etiketler ("!") korunur, en fazla 10 etiket
+export function toggleTag(tags, name) {
+  const t = cleanTag(name);
+  const list = [...new Set(tags || [])];
+  if (!t) return list;
+  if (list.includes(t)) return list.filter(x => x !== t);
+  return list.length >= MAX_TAGS ? list : [...list, t];
+}
+
+// Bir etiketi yeniden adlandır (yeni ad boşsa kaldırır); tekrar eden ad birleşir
+export function renameTag(tags, from, to) {
+  const t = cleanTag(to);
+  const out = [];
+  for (const x of tags || []) {
+    const v = x === from ? t : x;
+    if (v && !out.includes(v)) out.push(v);
+  }
+  return out;
 }
