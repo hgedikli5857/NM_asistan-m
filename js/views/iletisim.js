@@ -16,7 +16,7 @@ import { FREQS, NEXT_OPTIONS, RETRY_DAYS, NO_ANSWER_NOTE, normalizeSettings, nor
 
 const TABS = [
   { id: 'bugun', label: 'Bugün', icon: 'ti-sun' },
-  { id: 'arama', label: 'Aramalar', icon: 'ti-phone' },
+  // Aramalar sekmesi kaldırıldı (v3.35): günlük aramalar Arama Takip uygulamasından yapılır
   { id: 'cevap', label: 'Masa', icon: 'ti-sparkles' },
   { id: 'yaz', label: 'Mesaj yaz', icon: 'ti-pencil' },
   { id: 'sablon', label: 'Şablonlar', icon: 'ti-template' },
