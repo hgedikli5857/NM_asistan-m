@@ -5,4 +5,4 @@ export const SUPABASE_URL = 'https://dpiuyhwjvagezsuhgqxp.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_df7D0hq4YaF3B-Ph9-KgRg_mBAsqpIx';
 
 export const APP_NAME = 'NM Departmanı';
-export const APP_VERSION = '3.34.1 — Aramalar: Arama Takip etiketleri hazır gelir (11 etiket, renkleriyle)';
+export const APP_VERSION = '3.35.0 — Aramalar bölümü kaldırıldı (aramalar Arama Takip uygulamasından)';
