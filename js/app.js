@@ -185,6 +185,20 @@ async function start(session) {
   if (pending && currentRoute().split('/')[0] !== 'davet') location.hash = `#/davet/${pending}`;
   renderShell();
   route();
+  aramaTakvimTemizle();
+}
+
+// v3.35: Aramalar bölümü kaldırıldı. Daha önce takvime yazılan "Aranacaklar" planını
+// bir kez boşaltır; takvim köprüsü eski "Takip: N kişi" etkinliğine döner.
+async function aramaTakvimTemizle() {
+  const key = 'nmd_arama_kaldirildi_' + ctx.user.id;
+  try { if (localStorage.getItem(key)) return; } catch { return; }
+  const { error } = await supabase.rpc('save_call_plan', { p_org: ctx.org.id, p_remind_at: '10:00', p_days: [] });
+  if (error) return; // bir sonraki açılışta yeniden dener
+  try {
+    localStorage.setItem(key, '1');
+    localStorage.setItem('nmd_arama_takvim', JSON.stringify({ on: false }));
+  } catch { /* depolama kapalı */ }
 }
 
 let lastUserId;
